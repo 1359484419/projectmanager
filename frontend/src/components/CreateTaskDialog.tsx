@@ -2,6 +2,7 @@ import { apiErrorMessage } from '../api/errors'
 import { useEffect, useState } from 'react'
 import { uploadTaskImage, useCreateTask, useEpics, useMembers, useSprints } from '../api/hooks'
 import type { Sprint, TaskType } from '../api/types'
+import { bizToday, splitSprints } from '../utils/sprints'
 import { useT } from '../i18n'
 import { Icon } from './icons'
 import { SelectWrap, selStyle, typeOptions, useToast } from './ui'
@@ -40,10 +41,8 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
   const t = useT()
 
   const activeSprint = pickActiveSprint(sprints.data as Sprint[] | undefined)
-  // 可选目标：ACTIVE 在前，其后 PLANNED（新的在前）；CLOSED 不可选
-  const selectableSprints = ((sprints.data as Sprint[] | undefined) ?? []).filter(
-    (s) => s.status !== 'CLOSED',
-  )
+  // 可选目标：ACTIVE 在前，其后按时间先后；CLOSED 不可选
+  const selectableSprints = splitSprints(sprints.data as Sprint[] | undefined, bizToday()).upcoming
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -357,7 +356,7 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
                   <option value="">{t.backlog}</option>
                   {selectableSprints.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.id === activeSprint?.id ? t.currentSprint(s.name) : s.name}
+                      {s.id === activeSprint?.id ? t.currentSprint(s.name) : `${s.name}（${s.startDate.slice(5)}）`}
                     </option>
                   ))}
                 </select>

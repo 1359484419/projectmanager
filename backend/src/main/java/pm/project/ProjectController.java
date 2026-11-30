@@ -22,7 +22,7 @@ public class ProjectController {
         this.projectService = projectService;
     }
 
-    public record CreateProjectRequest(String key, String name) {
+    public record CreateProjectRequest(String key, String name, Boolean autoRotate) {
     }
 
     public record UpdateProjectRequest(String name, Project.SprintLength defaultSprintLength,
@@ -33,7 +33,7 @@ public class ProjectController {
     @RequireRole
     ProjectService.ProjectView create(@PathVariable String slug,
                                       @RequestBody CreateProjectRequest req) {
-        return projectService.create(req.key(), req.name());
+        return projectService.create(req.key(), req.name(), req.autoRotate());
     }
 
     @GetMapping("/api/t/{slug}/projects")

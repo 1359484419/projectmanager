@@ -75,7 +75,13 @@ public class SprintController {
         return sprintService.start(id);
     }
 
-    /** 关闭迭代（仅 ADMIN）：会把所有人的未完成任务退回 Backlog 或搬到目标迭代。 */
+    /** 迭代完成情况：已关闭的读关闭时快照，之后改动/删除任务不影响。 */
+    @GetMapping("/api/t/{slug}/sprints/{id}/result")
+    SprintResult.View result(@PathVariable String slug, @PathVariable Long id) {
+        return sprintService.result(id);
+    }
+
+    /** 关闭迭代（仅 ADMIN）：未完成任务默认移到下一个迭代（也可退回待办或移到指定迭代）。 */
     @PostMapping("/api/t/{slug}/sprints/{id}/close")
     @RequireRole
     SprintService.SprintView close(@PathVariable String slug, @PathVariable Long id,

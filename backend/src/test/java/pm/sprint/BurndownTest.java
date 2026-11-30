@@ -39,7 +39,7 @@ class BurndownTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects",
-                Map.of("key", "PM", "name", "demo"));
+                Map.of("key", "PM", "name", "demo", "autoRotate", false));
         d1 = pm.common.BizTime.today().minusDays(13); // 2 周 Sprint，今天正好是最后一天 D14
     }
 

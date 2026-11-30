@@ -38,6 +38,8 @@ class SprintRotationJobTest extends IntegrationTest {
     @Autowired
     SprintRepository sprints;
     @Autowired
+    pm.project.ProjectRepository projects;
+    @Autowired
     TaskRepository tasks;
     @Autowired
     ActivityRepository activities;
@@ -54,7 +56,7 @@ class SprintRotationJobTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         ResponseEntity<Map> p = fx.exchange(fx.adminTokenA, HttpMethod.POST,
-                base + "/projects", Map.of("key", "PM", "name", "demo"));
+                base + "/projects", Map.of("key", "PM", "name", "demo", "autoRotate", false));
         assertThat(p.getStatusCode().value()).isEqualTo(200);
         projectId = ((Number) p.getBody().get("id")).longValue();
         tenantIdA = tenants.findBySlug(fx.slugA).orElseThrow().getId();
@@ -71,6 +73,16 @@ class SprintRotationJobTest extends IntegrationTest {
      */
     private void asTenantA() {
         TenantContext.set(tenantIdA, Membership.Role.ADMIN);
+    }
+
+    /** 项目以手动模式造数（新项目默认会自动开迭代），跑 job 前才打开自动轮转。 */
+    private void runJob() {
+        asTenantA();
+        pm.project.Project project = projects.findByKey("PM").orElseThrow();
+        project.setAutoRotate(true);
+        projects.save(project);
+        TenantContext.clear();
+        job.run();
     }
 
     /** 建一个已过期的 ACTIVE Sprint（WEEK_2，end = today - daysOverdue）。 */
@@ -106,7 +118,7 @@ class SprintRotationJobTest extends IntegrationTest {
         long doneTaskId = createTaskInSprint("已完成", oldSprintId, "DONE");
         long todoTaskId = createTaskInSprint("未完成", oldSprintId, "TODO");
 
-        job.run();
+        runJob();
         asTenantA();
 
         Sprint old = sprints.findById(oldSprintId).orElseThrow();
@@ -135,13 +147,13 @@ class SprintRotationJobTest extends IntegrationTest {
         long oldSprintId = startExpiredSprint(1);
         createTaskInSprint("未完成", oldSprintId, "TODO");
 
-        job.run();
+        runJob();
         asTenantA();
         long countAfterFirst = sprints.countByProjectId(projectId);
         Sprint activeAfterFirst =
                 sprints.findByProjectIdAndStatus(projectId, Sprint.Status.ACTIVE).orElseThrow();
 
-        job.run();
+        runJob();
         asTenantA();
 
         assertThat(sprints.countByProjectId(projectId)).isEqualTo(countAfterFirst);
@@ -155,7 +167,7 @@ class SprintRotationJobTest extends IntegrationTest {
         long oldSprintId = startExpiredSprint(25); // end = 25 天前
         long todoTaskId = createTaskInSprint("跨停机未完成", oldSprintId, "TODO");
 
-        job.run();
+        runJob();
         asTenantA();
 
         List<Sprint> all = sprints.findByProjectIdOrderByIdDesc(projectId);
@@ -187,7 +199,7 @@ class SprintRotationJobTest extends IntegrationTest {
         }
 
         // 补跑到位后再 run 一次仍是 no-op
-        job.run();
+        runJob();
         asTenantA();
         assertThat(sprints.countByProjectId(projectId)).isEqualTo(all.size());
     }

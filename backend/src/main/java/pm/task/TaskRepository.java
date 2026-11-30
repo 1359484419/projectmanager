@@ -59,6 +59,11 @@ public interface TaskRepository {
         return searchT("%" + escaped + "%", limit, offset, userId, TenantContext.require());
     }
 
+    /** 项目进度聚合（不含 RECORD）。 */
+    default List<pm.sprint.ProgressCountRow> countProgress(Long projectId) {
+        return countProgressT(projectId, TenantContext.require());
+    }
+
     default int maxSeq(Long projectId) {
         return maxSeqT(projectId, TenantContext.require());
     }
@@ -162,6 +167,9 @@ public interface TaskRepository {
     List<Task> searchT(@Param("pattern") String pattern, @Param("limit") int limit,
                        @Param("offset") int offset, @Param("userId") Long userId,
                        @Param("tenantId") long tenantId);
+
+    List<pm.sprint.ProgressCountRow> countProgressT(@Param("projectId") Long projectId,
+                                                    @Param("tenantId") long tenantId);
 
     int maxSeqT(@Param("projectId") Long projectId, @Param("tenantId") long tenantId);
 

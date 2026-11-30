@@ -147,14 +147,12 @@ class OpenAILLM:
     # ---------- 探活 ----------
 
     async def ping(self) -> None:
-        """网关连通性：能拿到 /models（或网关明确回 404/405 不支持该端点）视为可达；连接/超时/5xx/401 视为不可达。"""
-        from openai import APIStatusError
-        try:
-            await self._client.with_options(timeout=self._ping_timeout).models.list()
-        except APIStatusError as exc:
-            if exc.status_code in (404, 405):
-                return
-            raise
+        """用当前配置的模型发一次最小对话（max_tokens=1），任何错误都视为不可用。
+
+        不能只查 /models：聚合网关下架模型后 /models 仍返回 200，对话却是 503 model_not_found。
+        结果由 /health 缓存 settings.health_cache_seconds 秒，不会每次都产生调用。"""
+        await self._client.with_options(timeout=self._ping_timeout).chat.completions.create(
+            model=self._model, messages=[{"role": "user", "content": "ping"}], max_tokens=1)
 
 
 def make_llm(settings: Settings, *, on_text: Callable[[str], None] | None = None) -> LLM:

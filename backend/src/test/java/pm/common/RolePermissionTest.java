@@ -35,7 +35,7 @@ class RolePermissionTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         member = fx.addMemberToA();
-        fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects", Map.of("key", "PM", "name", "demo"));
+        fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects", Map.of("key", "PM", "name", "demo", "autoRotate", false));
         sprintId = fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects/PM/sprints", Map.of())
                 .getBody().get("id");
         epicId = fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects/PM/epics", Map.of("name", "E"))

@@ -72,6 +72,16 @@
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <!-- 项目进度：一次聚合供总数、各迭代、未归入长期计划三处使用；记录（RECORD）不计入 -->
+    <select id="countProgressT" resultType="pm.sprint.ProgressCountRow">
+        SELECT sprint_id, (epic_id IS NOT NULL) AS in_epic, status,
+               COUNT(*) AS cnt, COALESCE(SUM(points), 0) AS points
+        FROM tasks
+        WHERE project_id = #{projectId} AND tenant_id = #{tenantId}
+          AND type != 'RECORD'
+        GROUP BY sprint_id, (epic_id IS NOT NULL), status
+    </select>
+
     <select id="maxSeqT" resultType="int">
         SELECT coalesce(max(seq), 0)
         FROM tasks

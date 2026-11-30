@@ -59,7 +59,7 @@ test('助手：确认卡改状态 → 看板列变化；删除红卡取消 → �
   await page.waitForURL('**/tenants')
 
   // ---------- 2. API 造数：项目 + 启动的 Sprint + 3 任务 ----------
-  await apiJson(request, 'post', `/api/t/${slug}/projects`, token, { key: PROJECT_KEY, name: '助手冒烟项目' })
+  await apiJson(request, 'post', `/api/t/${slug}/projects`, token, { key: PROJECT_KEY, name: '助手冒烟项目', autoRotate: false })
   const sprint = await apiJson<{ id: number }>(request, 'post', `/api/t/${slug}/projects/${PROJECT_KEY}/sprints`, token, {})
   await apiJson(request, 'post', `/api/t/${slug}/sprints/${sprint.id}/start`, token)
   const created: { id: number; displayKey: string }[] = []

@@ -67,6 +67,11 @@ public interface SprintRepository {
         deleteByProjectIdT(projectId, TenantContext.require());
     }
 
+    /** 改周期重排用：删自动创建、未开始、无任务且无容量设置的迭代。 */
+    default int deleteReschedulable(Long projectId, java.time.LocalDate today) {
+        return deleteReschedulableT(projectId, today, TenantContext.require());
+    }
+
     /** 单个 Sprint 删除。 */
     default void delete(Sprint sprint) {
         deleteByIdT(sprint.getId(), TenantContext.require());
@@ -77,6 +82,9 @@ public interface SprintRepository {
     Optional<Sprint> selectById(@Param("id") Long id, @Param("tenantId") long tenantId);
 
     void deleteByProjectIdT(@Param("projectId") Long projectId, @Param("tenantId") long tenantId);
+
+    int deleteReschedulableT(@Param("projectId") Long projectId, @Param("today") java.time.LocalDate today,
+                             @Param("tenantId") long tenantId);
 
     void deleteByIdT(@Param("id") Long id, @Param("tenantId") long tenantId);
 

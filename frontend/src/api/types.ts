@@ -207,8 +207,55 @@ export interface CreateSprintInput {
 }
 
 export interface CloseSprintInput {
-  unfinished: 'BACKLOG' | 'MOVE'
+  /** NEXT = 移到下一个迭代（后端缺省值） */
+  unfinished: 'NEXT' | 'BACKLOG' | 'MOVE'
   targetSprintId?: number
+}
+
+/** 迭代结果里的任务：关闭那一刻的状态；movedToName 为空 = 留在本迭代或退回待办 */
+export interface SprintResultTask {
+  taskId: number
+  seq: number
+  type: TaskType
+  title: string
+  points: number | null
+  status: TaskStatus
+  movedToSprintId: number | null
+  movedToName: string | null
+}
+
+export interface SprintResult {
+  sprintId: number
+  /** 未关闭的迭代为 null（数据取自当前任务） */
+  closedAt: string | null
+  estimated: boolean
+  total: number
+  done: number
+  carried: number
+  tasks: SprintResultTask[]
+}
+
+export interface SprintProgress {
+  id: number
+  name: string
+  startDate: string
+  endDate: string
+  status: SprintStatus
+  total: number
+  done: number
+  carried: number
+  estimated: boolean
+}
+
+export interface ProjectProgress {
+  counts: Record<TaskStatus, number>
+  total: number
+  done: number
+  totalPoints: number
+  donePoints: number
+  /** 没有归入任何长期计划的任务 */
+  unplanned: { total: number; done: number }
+  sprints: SprintProgress[]
 }
 
 // ---------- 通知 ----------

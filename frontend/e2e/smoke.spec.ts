@@ -1,5 +1,5 @@
 // 全链路冒烟（plan Task 26）：
-// 注册（随机 slug）→ 建项目 → Backlog 建 3 任务 → 建 Sprint 并启动 → 任务移入 Sprint
+// 注册（随机 slug）→ 建项目 → Backlog 建 3 任务 → 核对自动排期 → 任务移入当前 Sprint
 // → 看板拖到 DONE → Dashboard 计数正确 → 报表燃尽图 SVG 存在 → All Sprints 出现该 Sprint。
 // 选择器对齐 UI 重刷后的高保真设计稿 DOM（docs/design/mock/markup.html）与 i18n/zh.ts 的中文文案。
 import { expect, test, type Page } from '@playwright/test'
@@ -65,24 +65,13 @@ test('注册到报表全链路冒烟', async ({ page }) => {
     await expect(page.getByText(t.title)).toBeVisible()
   }
 
-  // ---------- 4. All Sprints 建 Sprint 并启动 ----------
+  // ---------- 4. 新项目已自动开始迭代 1，并排好未来 6 个月 ----------
   await nav(page, '所有迭代')
-  await page.getByRole('button', { name: '新建迭代' }).click()
-  await page.getByRole('dialog', { name: '新建迭代' }).getByRole('button', { name: '创建', exact: true }).click()
   await expect(page.getByText('迭代 1', { exact: true })).toBeVisible()
-  // 启动走 ConfirmDialog：先点分组卡上的「启动」，再在确认框里确认
-  await page.getByRole('button', { name: '启动', exact: true }).click()
-  await page.getByRole('dialog', { name: '启动该迭代？' })
-    .getByRole('button', { name: '启动', exact: true })
-    .click()
-  await expect(page.getByText('迭代已启动')).toBeVisible()
   await expect(page.getByText('进行中', { exact: true }).first()).toBeVisible()
-
-  // 第二个迭代：已有进行中的迭代时确认框提示「请先关闭」且启动键禁用（P1）
-  await page.getByRole('button', { name: '新建迭代' }).click()
-  await page.getByRole('dialog', { name: '新建迭代' }).getByRole('button', { name: '创建', exact: true }).click()
-  await expect(page.getByText('迭代 2', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '启动', exact: true }).click()
+  await expect(page.getByText('迭代 13', { exact: true })).toBeVisible()
+  // 已有进行中的迭代时，启动别的迭代会提示「请先关闭」且启动键禁用（P1）
+  await page.getByRole('button', { name: '启动', exact: true }).first().click()
   const startDialog = page.getByRole('dialog', { name: '启动该迭代？' })
   await expect(startDialog.getByText('已有进行中的迭代「迭代 1」')).toBeVisible()
   await expect(startDialog.getByRole('button', { name: '启动', exact: true })).toBeDisabled()
@@ -149,4 +138,38 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await nav(page, '所有迭代')
   await expect(page.getByText('迭代 1', { exact: true })).toBeVisible()
   await expect(page.getByText('冒烟任务二')).toBeVisible()
+
+  // ---------- 10. 路线图：项目总进度 ----------
+  await nav(page, '路线图')
+  const progress = page.getByTestId('project-progress')
+  await expect(progress.getByText('33%')).toBeVisible()
+  await expect(progress.getByText('已完成 1 / 3 个任务')).toBeVisible()
+  // 进度条每一段都必须真的有颜色（不能是透明）
+  for (const status of ['DONE', 'TODO']) {
+    await expect(progress.locator(`[role=progressbar] [data-status=${status}]`))
+      .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  }
+  await page.screenshot({ path: 'test-results/roadmap-before-close.png' })
+
+  // ---------- 11. 关闭迭代 1：未完成的全部移到迭代 2，且迭代 2 自动开始 ----------
+  await nav(page, '所有迭代')
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('dialog', { name: '关闭该迭代？' }).getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page.getByText('迭代已关闭')).toBeVisible()
+  await expect(page.getByText('迭代 2', { exact: true })).toBeVisible()
+  await expect(page.getByText('冒烟任务二')).toBeVisible()
+  await expect(page.getByText('冒烟任务一')).toHaveCount(0)
+
+  // ---------- 12. 历史：仍能看到当时的 3 个任务 ----------
+  await page.getByRole('tab', { name: /^历史/ }).click()
+  await page.getByText('迭代 1', { exact: true }).click()
+  await expect(page.getByText('完成 1 / 3（33%）')).toBeVisible()
+  await expect(page.getByText('移到后续迭代 2 个')).toBeVisible()
+  await expect(page.getByText('→ 迭代 2')).toHaveCount(2)
+  await page.screenshot({ path: 'test-results/sprint-history.png' })
+
+  await nav(page, '路线图')
+  await page.getByTestId('sprint-strip').getByRole('button', { name: /^迭代 1 / }).click()
+  await expect(page.getByText('完成 1 / 3（33%）')).toBeVisible()
+  await page.screenshot({ path: 'test-results/roadmap-after-close.png' })
 })

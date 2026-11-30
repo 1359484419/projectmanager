@@ -23,6 +23,7 @@ public class ProjectService {
     private final pm.sprint.CapacityOverrideRepository capacityOverrides;
     private final pm.epic.EpicRepository epics;
     private final pm.notification.NotificationService notifications;
+    private final pm.sprint.SprintService sprintService;
 
     public record ProjectView(Long id, String key, String name,
                               Project.SprintLength defaultSprintLength, boolean autoRotate) {
@@ -39,7 +40,8 @@ public class ProjectService {
                           pm.sprint.SprintRepository sprints,
                           pm.sprint.CapacityOverrideRepository capacityOverrides,
                           pm.epic.EpicRepository epics,
-                          pm.notification.NotificationService notifications) {
+                          pm.notification.NotificationService notifications,
+                          pm.sprint.SprintService sprintService) {
         this.projects = projects;
         this.tasks = tasks;
         this.activityRepo = activityRepo;
@@ -49,11 +51,15 @@ public class ProjectService {
         this.capacityOverrides = capacityOverrides;
         this.epics = epics;
         this.notifications = notifications;
+        this.sprintService = sprintService;
     }
 
-    /** 仅 ADMIN；MEMBER → 403（REST 由 @RequireRole 先挡，这里兜底 MCP 等直调路径）。 */
+    /**
+     * 仅 ADMIN；MEMBER → 403（REST 由 @RequireRole 先挡，这里兜底直调路径）。
+     * autoRotate 缺省 true：创建后立即开始迭代 1 并排好未来 6 个月。
+     */
     @Transactional
-    public ProjectView create(String key, String name) {
+    public ProjectView create(String key, String name, Boolean autoRotate) {
         if (TenantContext.requireRole() != Membership.Role.ADMIN) {
             throw ApiException.forbiddenAdminOnly();
         }
@@ -67,7 +73,13 @@ public class ProjectService {
         if (projects.existsByKey(key)) {
             throw ApiException.conflict("KEY_TAKEN", "project key already exists");
         }
-        return ProjectView.from(projects.save(new Project(key, name)));
+        Project project = new Project(key, name);
+        if (autoRotate != null) {
+            project.setAutoRotate(autoRotate);
+        }
+        projects.save(project);
+        sprintService.ensureSchedule(project, pm.common.BizTime.today());
+        return ProjectView.from(project);
     }
 
     @Transactional(readOnly = true)
@@ -92,6 +104,8 @@ public class ProjectService {
             pm.common.FieldLimits.check(name, pm.common.FieldLimits.PROJECT_NAME, "项目名称");
             project.setName(name);
         }
+        boolean lengthChanged = defaultSprintLength != null
+                && defaultSprintLength != project.getDefaultSprintLength();
         if (defaultSprintLength != null) {
             project.setDefaultSprintLength(defaultSprintLength);
         }
@@ -99,7 +113,13 @@ public class ProjectService {
             project.setAutoRotate(autoRotate);
         }
         // MyBatis 无 JPA 脏检查：修改后显式落库
-        return ProjectView.from(projects.save(project));
+        projects.save(project);
+        if (lengthChanged) {
+            sprintService.reschedule(project, pm.common.BizTime.today());
+        } else if (Boolean.TRUE.equals(autoRotate)) {
+            sprintService.ensureSchedule(project, pm.common.BizTime.today());
+        }
+        return ProjectView.from(project);
     }
 
     /**

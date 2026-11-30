@@ -1,4 +1,4 @@
-"""/health：存活 + LLM 网关连通性 + MCP 子应用状态，结果缓存 settings.health_cache_seconds 秒（探活不能每次都打网关）。
+"""/health：存活 + LLM 真实对话探活（当前模型，1 个 token）+ MCP 子应用状态，结果缓存 settings.health_cache_seconds 秒（探活不能每次都打网关）。
 
 status=ok 要求 llm 与 mcp 都 ok；llm 缺失（初始化失败）视为 unreachable。"""
 import logging

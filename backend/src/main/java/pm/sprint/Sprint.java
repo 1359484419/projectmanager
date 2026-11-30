@@ -24,6 +24,9 @@ public class Sprint extends TenantEntity {
 
     private Status status = Status.PLANNED;
 
+    /** 由自动排期创建：改项目周期时，未开始且没有任务的这类迭代会被重排。 */
+    private boolean autoCreated;
+
     protected Sprint() {
     }
 
@@ -58,6 +61,22 @@ public class Sprint extends TenantEntity {
 
     public LocalDate getEndDate() {
         return endDate;
+    }
+
+    public void setStartDate(LocalDate startDate) {
+        this.startDate = startDate;
+    }
+
+    public void setEndDate(LocalDate endDate) {
+        this.endDate = endDate;
+    }
+
+    public boolean isAutoCreated() {
+        return autoCreated;
+    }
+
+    public void setAutoCreated(boolean autoCreated) {
+        this.autoCreated = autoCreated;
     }
 
     public Status getStatus() {

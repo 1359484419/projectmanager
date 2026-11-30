@@ -23,7 +23,7 @@ from app.mcp._exec import CONFIRM_REQUIRED_MSG, McpFail
 from app.tools import catalog
 from app.tools._client import PmApiError, client
 from app.tools._params import SHANGHAI, SprintRefField, StrictModel, TaskKeyField, validate_date, validate_points
-from app.tools._resolve import (Ambiguous, NotFound, resolve_epic, resolve_member, resolve_project_key,
+from app.tools._resolve import (Ambiguous, NotFound, next_planned, resolve_epic, resolve_member, resolve_project_key,
                                 resolve_sprint, task_project_key)
 from app.tools._wire import NameIndex, load_name_index, strip_internal, subtask_to_wire, task_to_wire
 from app.tools.sprints import CloseSprintParams, ListSprintsParams, SprintNameParams
@@ -210,9 +210,7 @@ def _pick_sprint(sprints: list[dict], scope: str) -> dict | None:
     if scope == "current":
         return next((s for s in sprints if s.get("status") == "ACTIVE"), None)
     if scope == "next":
-        planned = sorted((s for s in sprints if s.get("status") == "PLANNED"),
-                         key=lambda s: (s.get("startDate") or "", s.get("id") or 0))
-        return planned[0] if planned else None
+        return next_planned(sprints)
     if scope == "previous":
         closed = sorted((s for s in sprints if s.get("status") == "CLOSED"),
                         key=lambda s: (s.get("endDate") or "", s.get("id") or 0), reverse=True)
@@ -559,7 +557,8 @@ def mcp_profile() -> list[McpToolDef]:
                    McpMoveTaskParams, move_task_to_sprint, UPDATE, TASK_RESULT),
         # ---- L3 ----
         McpToolDef("close_sprint", "关闭迭代",
-                   "关闭迭代（不可逆）：未完成任务移回待办或移到目标迭代。调用前必须先向用户展示迭代名称与未完成任务去向，"
+                   "关闭迭代（不可逆）：未完成任务（含待验收）缺省移到下一个迭代，也可移回待办或移到目标迭代；"
+                   "项目开着自动轮转时，关闭后会立即开始下一个迭代。调用前必须先向用户展示迭代名称与未完成任务去向，"
                    "取得同意后带 confirm=true。",
                    McpCloseSprintParams, close_sprint, DESTRUCTIVE, obj("已关闭的迭代", sprint=SPRINT_OBJ)),
         McpToolDef("start_sprint", "开始迭代",

@@ -20,8 +20,9 @@
         WHERE id = #{id} AND tenant_id = #{tenantId}
     </select>
 
-    <!-- 悲观锁：锁项目行以串行分配任务 seq / Sprint 序号 -->
-    <select id="findByKeyForUpdateAndTenant" resultType="pm.project.Project">
+    <!-- 悲观锁：锁项目行以串行分配任务 seq / Sprint 序号。
+         flushCache：拿到锁后清掉 MyBatis 一级缓存，后续重读才是别的事务提交后的最新数据 -->
+    <select id="findByKeyForUpdateAndTenant" resultType="pm.project.Project" flushCache="true">
         SELECT <include refid="columns"/>
         FROM projects
         WHERE key = #{key} AND tenant_id = #{tenantId}

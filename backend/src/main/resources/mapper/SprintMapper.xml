@@ -5,7 +5,7 @@
 <mapper namespace="pm.sprint.SprintRepository">
 
     <sql id="columns">
-        id, tenant_id, project_id, name, length, start_date, end_date, status
+        id, tenant_id, project_id, name, length, start_date, end_date, status, auto_created
     </sql>
 
     <select id="selectById" resultType="pm.sprint.Sprint">
@@ -60,8 +60,8 @@
 
     <!-- created_at 走 DB DEFAULT，不写 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="s.id">
-        INSERT INTO sprints (tenant_id, project_id, name, length, start_date, end_date, status)
-        VALUES (#{tenantId}, #{s.projectId}, #{s.name}, #{s.length}, #{s.startDate}, #{s.endDate}, #{s.status})
+        INSERT INTO sprints (tenant_id, project_id, name, length, start_date, end_date, status, auto_created)
+        VALUES (#{tenantId}, #{s.projectId}, #{s.name}, #{s.length}, #{s.startDate}, #{s.endDate}, #{s.status}, #{s.autoCreated})
     </insert>
 
     <update id="update">
@@ -75,6 +75,19 @@
         WHERE id = #{s.id}
           AND tenant_id = #{tenantId}
     </update>
+
+    <!-- 改周期重排：删除自动创建、尚未开始、没有任务也没有容量设置的迭代 -->
+    <delete id="deleteReschedulableT">
+        DELETE FROM sprints s
+        WHERE s.project_id = #{projectId}
+          AND s.tenant_id = #{tenantId}
+          AND s.auto_created = TRUE
+          AND s.status = 'PLANNED'
+          AND s.start_date &gt; #{today}
+          AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.tenant_id = #{tenantId})
+          AND NOT EXISTS (SELECT 1 FROM capacity_overrides c
+                          WHERE c.sprint_id = s.id AND c.tenant_id = #{tenantId})
+    </delete>
 
     <!-- 项目级联删除：删项目下全部 Sprint（capacity_overrides 已先按 sprint 清掉） -->
     <delete id="deleteByProjectIdT">

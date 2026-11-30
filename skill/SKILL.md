@@ -41,7 +41,7 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 | `update_task_status(task_key, status)` | 写 L2 | 推进状态：TODO / IN_PROGRESS / COMPLETED / DONE（允许回退） |
 | `update_task(task_key, title?, description?, points?, assignee?, clear_assignee?, epic_name?, clear_epic?)` | 写 L2 | 改标题/描述/天数/负责人/长期计划；`clear_*: true` 表示清空 |
 | `move_task_to_sprint(task_key, sprint)` | 写 L2 | 移入迭代（`current` / `next` / 名称）或移回待办（`backlog`） |
-| `close_sprint(project_key?, sprint?, unfinished, target_sprint?, confirm)` | 写 L3 | 关闭迭代（不可逆）。`unfinished`：`backlog`（未完成移回待办）或 `move`（移到 `target_sprint`，`next` 或名称）。**`confirm: true` 必填** |
+| `close_sprint(project_key?, sprint?, unfinished?, target_sprint?, confirm)` | 写 L3 | 关闭迭代（不可逆）；项目开着自动轮转时会立即开始下一个迭代。`unfinished`（未完成含待验收）：`next`（缺省，移到下一个迭代）、`backlog`（移回待办）或 `move`（移到 `target_sprint`，`next` 或名称）。**`confirm: true` 必填** |
 | `start_sprint(project_key?, sprint, confirm)` | 写 L3 | 把已计划的迭代设为进行中（同一项目同时只能有一个）。**`confirm: true` 必填** |
 | `list_sprints(projectKey?)` | 读（旧名） | 项目的迭代与状态、起止日期。新代码请改用 `get_project_overview` |
 | `list_epics(projectKey?)` | 读（旧名） | 项目的长期计划。新代码请改用 `get_project_overview` |
@@ -134,7 +134,7 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 1. `get_project_overview` 取当前迭代名与日期，`get_board(sprint: "current")` 数一下未完成任务。
 2. 向用户展示：迭代名、起止日期、未完成任务数、去向（回待办 / 移到下一迭代）、"此操作不可逆"，**等用户明确同意**。
-3. 同意后 `close_sprint(sprint: "current", unfinished: "backlog" | "move", target_sprint?: "next", confirm: true)`；开始迭代同理 `start_sprint(sprint: "<名称>" | "next", confirm: true)`。
+3. 同意后 `close_sprint(sprint: "current", unfinished?: "next" | "backlog" | "move", target_sprint?: "<名称>", confirm: true)`（不传 `unfinished` 就移到下一个迭代；项目开着自动轮转时，下一个迭代会立即开始，不用再调 `start_sprint`）；开始迭代同理 `start_sprint(sprint: "<名称>" | "next", confirm: true)`。
 
 ## 错误处理
 

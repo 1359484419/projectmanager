@@ -13,6 +13,7 @@ import { Icon, SelectWrap, pageTitleStyle, useToast } from '../components/ui'
 import { taskMatchesFilter, useAssigneeFilter } from '../state/assigneeFilter'
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { POINTS_MAX, POINTS_MIN, POINTS_STEP, parsePointsInput } from '../utils/points'
+import { bizToday, upcomingSprints } from '../utils/sprints'
 import { useT } from '../i18n'
 
 const TYPE_FILTER_KEYS = [
@@ -22,17 +23,14 @@ const TYPE_FILTER_KEYS = [
   { value: 'TASK' as const, key: 'typeTask' as const },
 ]
 
-/** 当前（ACTIVE）与下个（startDate 最早的 PLANNED）Sprint */
+/** 当前（ACTIVE）与下个（最早的、没过期的 PLANNED）Sprint */
 function pickCurrentAndNext(sprints: Sprint[] | undefined): {
   current: Sprint | null
   next: Sprint | null
 } {
   if (!sprints) return { current: null, next: null }
   const current = sprints.find((s) => s.status === 'ACTIVE') ?? null
-  const next =
-    sprints
-      .filter((s) => s.status === 'PLANNED')
-      .sort((a, b) => a.startDate.localeCompare(b.startDate))[0] ?? null
+  const next = upcomingSprints(sprints, bizToday())[0] ?? null
   return { current, next }
 }
 

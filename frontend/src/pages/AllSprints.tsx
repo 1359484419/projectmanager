@@ -1,5 +1,5 @@
-// All Sprints 页：所有 Sprint 倒序列表（ACTIVE/CLOSED/PLANNED），每个 Sprint 一个分组卡，
-// 默认全部展开，点标题折叠。数据来自 GET /projects/{key}/sprints?withTasks=true。
+// All Sprints 页：分「当前与未来」「历史」两栏，每个 Sprint 一个分组卡，点标题折叠/展开。
+// 没有任务的未来迭代和历史迭代默认折叠；历史迭代展开后显示关闭时保存的完成情况。数据来自 GET /projects/{key}/sprints?withTasks=true。
 // 视觉真源：docs/design/mock/markup.html「SPRINTS」节 + logic.jsx sprintGroups 徽标算法。
 import { apiErrorMessage } from '../api/errors'
 import { useMemo, useState } from 'react'
@@ -15,6 +15,7 @@ import {
 import type { SprintStatus, SprintWithTasks, TaskBrief } from '../api/types'
 import TaskCard from '../components/TaskCard'
 import TaskDrawer from '../components/TaskDrawer'
+import SprintResultPanel from '../components/SprintResultPanel'
 import CreateSprintDialog from '../components/CreateSprintDialog'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import { Icon } from '../components/icons'
@@ -32,7 +33,7 @@ import { useT } from '../i18n'
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { canManageTenant } from '../state/tenantRole'
 import { fmtPoints } from '../utils/points'
-import { activeSprintBlocking } from '../utils/sprints'
+import { activeSprintBlocking, bizToday, splitSprints } from '../utils/sprints'
 
 /** Sprint 状态徽标（同 logic.jsx smap）：ACTIVE 带 pulse 呼吸点，PLANNED 灰，CLOSED 淡 */
 function SprintStatusBadge({ status }: { status: SprintStatus }) {
@@ -63,6 +64,7 @@ function fmtDates(start: string, end: string): string {
 }
 
 function SprintCard({
+  slug,
   sprint,
   projectKey,
   collapsed,
@@ -74,6 +76,7 @@ function SprintCard({
   busy,
   canManage,
 }: {
+  slug: string
   sprint: SprintWithTasks
   projectKey: string
   collapsed: boolean
@@ -127,9 +130,12 @@ function SprintCard({
         >
           {fmtDates(sprint.startDate, sprint.endDate)}
         </span>
-        <span style={{ fontSize: 12, color: 'var(--dim)', whiteSpace: 'nowrap' }}>
-          {t.nTasks(sprint.tasks.length)} · {fmtPoints(points)} {t.ptsUnit}
-        </span>
+        {/* 已结束迭代的未完成任务已移走，当前任务数没有意义，展开看完成情况 */}
+        {sprint.status !== 'CLOSED' && (
+          <span style={{ fontSize: 12, color: 'var(--dim)', whiteSpace: 'nowrap' }}>
+            {t.nTasks(sprint.tasks.length)} · {fmtPoints(points)} {t.ptsUnit}
+          </span>
+        )}
         <span style={{ flex: 1 }} />
         {canManage && sprint.status === 'PLANNED' && (
           <button
@@ -214,7 +220,10 @@ function SprintCard({
         )}
       </div>
       {/* 任务行列表（TaskCard row 形态，~38px/行） */}
-      {!collapsed && (
+      {!collapsed && sprint.status === 'CLOSED' && (
+        <SprintResultPanel slug={slug} sprintId={sprint.id} projectKey={projectKey} />
+      )}
+      {!collapsed && sprint.status !== 'CLOSED' && (
         <div style={{ padding: '4px 6px' }}>
           {sprint.tasks.length === 0 ? (
             <div style={{ padding: '10px 9px', fontSize: 12.5, color: 'var(--faint)' }}>
@@ -286,26 +295,25 @@ export default function AllSprints() {
   const closeSprint = useCloseSprint(slug)
   const deleteSprint = useDeleteSprint(slug)
 
-  // 默认全部展开：记录被折叠的 sprint id
-  const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set())
+  const [tab, setTab] = useState<'upcoming' | 'history'>('upcoming')
+  // 记录被手动切换过的 sprint id（相对默认折叠状态取反）
+  const [toggledIds, setToggledIds] = useState<Set<number>>(new Set())
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const [confirm, setConfirm] = useState<ConfirmState>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const isCollapsed = (s: SprintWithTasks) =>
+    (s.status === 'CLOSED' || (s.status === 'PLANNED' && s.tasks.length === 0)) !== toggledIds.has(s.id)
   const toggle = (id: number) =>
-    setCollapsedIds((prev) => {
+    setToggledIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
 
-  // 倒序：最新（startDate 最大）在前
-  const sorted = useMemo(() => {
-    const list = (sprints ?? []) as SprintWithTasks[]
-    return [...list].sort(
-      (a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id,
-    )
-  }, [sprints])
+  const sorted = useMemo(() => (sprints ?? []) as SprintWithTasks[], [sprints])
+  const groups = useMemo(() => splitSprints(sorted, bizToday()), [sorted])
+  const shown = groups[tab]
 
   // 启动前置：后端同项目只允许一个进行中的迭代（409 ACTIVE_SPRINT_EXISTS），确认框提前告知并禁用启动
   const blocking = confirm?.kind === 'start' ? activeSprintBlocking(sorted, confirm.sprint.id) : null
@@ -322,7 +330,7 @@ export default function AllSprints() {
       })
     } else if (kind === 'close') {
       closeSprint.mutate(
-        { sprintId: sprint.id, unfinished: 'BACKLOG' },
+        { sprintId: sprint.id, unfinished: 'NEXT' },
         {
           onSuccess: () => toast.show(t.sprintClosed),
           onError: (e) => toast.show(t.closeFailed(apiErrorMessage(e, t)), 'info'),
@@ -389,13 +397,43 @@ export default function AllSprints() {
         </div>
       )}
 
+      {sorted.length > 0 && (
+        <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+          {(['upcoming', 'history'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className="hover-card"
+              style={{
+                ...btnSecondary,
+                padding: '0 12px',
+                ...(tab === k
+                  ? { border: '1px solid var(--accent)', color: 'var(--accent)', background: 'var(--accent-soft)' }
+                  : {}),
+              }}
+            >
+              {k === 'upcoming' ? t.sprintTabUpcoming(groups.upcoming.length) : t.sprintTabHistory(groups.history.length)}
+            </button>
+          ))}
+        </div>
+      )}
+      {sorted.length > 0 && tab === 'history' && shown.length === 0 && (
+        <div style={{ padding: '30px 0', textAlign: 'center', fontSize: 13, color: 'var(--dim)' }}>
+          {t.noSprintHistory}
+        </div>
+      )}
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {sorted.map((sprint) => (
+        {shown.map((sprint) => (
           <SprintCard
             key={sprint.id}
+            slug={slug}
             sprint={sprint}
             projectKey={projectKey}
-            collapsed={collapsedIds.has(sprint.id)}
+            collapsed={isCollapsed(sprint)}
             onToggle={() => toggle(sprint.id)}
             onOpenTask={setDrawerTask}
             onStart={() => setConfirm({ kind: 'start', sprint })}

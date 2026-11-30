@@ -11,7 +11,7 @@ from pydantic import Field, field_validator, model_validator
 from app.harness.tool_guard import pm_tool
 from app.tools._client import client
 from app.tools._params import SHANGHAI, ProjectKeyField, SprintRefField, StrictModel, validate_date
-from app.tools._resolve import (groups_with_keys, require_sprint_id, resolve_member, resolve_project_key,
+from app.tools._resolve import (groups_with_keys, next_planned, require_sprint_id, resolve_member, resolve_project_key,
                                 resolve_sprint)
 from app.tools._wire import strip_internal
 
@@ -53,7 +53,8 @@ class SprintNameParams(StrictModel):
 class CloseSprintParams(StrictModel):
     project_key: str | None = ProjectKeyField
     sprint: str = SprintRefField
-    unfinished: Literal["backlog", "move"] = Field(description="未完成任务的去向：backlog=移回待办；move=移到 target_sprint")
+    unfinished: Literal["next", "backlog", "move"] = Field(
+        default="next", description="未完成任务（含待验收）的去向：next=移到下一个迭代（缺省）；backlog=移回待办；move=移到 target_sprint")
     target_sprint: str | None = Field(default=None, description="unfinished=move 时的目标迭代（next 或名称）")
 
     @model_validator(mode="after")
@@ -158,7 +159,18 @@ async def _before_close(p: CloseSprintParams) -> dict:
     s = dict(await require_sprint_id(p.sprint, key))
     if p.unfinished == "move":
         s["targetSprintName"] = (await require_sprint_id(p.target_sprint or "next", key)).get("name")
+    elif p.unfinished == "next":
+        # 还没有已计划的迭代时由后端现建（自动轮转）或退回待办，卡片只写「下一个迭代」
+        upcoming = next_planned(await client().get(f"/projects/{key}/sprints") or [])
+        if upcoming:
+            s["targetSprintName"] = upcoming.get("name")
     return s
+
+
+def _close_destination(p: CloseSprintParams, b: dict | None) -> str:
+    if p.unfinished == "backlog":
+        return "移回待办"
+    return "移到 " + str((b or {}).get("targetSprintName") or p.target_sprint or "下一个迭代")
 
 
 @pm_tool(name="delete_sprint", risk="L3", params=SprintNameParams, label="删除迭代", before=_before_sprint,
@@ -181,9 +193,9 @@ async def start_sprint(p: SprintNameParams) -> dict:
 
 
 @pm_tool(name="close_sprint", risk="L3", params=CloseSprintParams, label="关闭迭代", before=_before_close,
-         summarize=lambda p, b: f"关闭迭代「{_sprint_label(b, p.sprint)}」，未完成任务"
-                                f"{'移到 ' + str((b or {}).get('targetSprintName') or p.target_sprint) if p.unfinished == 'move' else '移回待办'}",
-         description="关闭迭代；未完成任务移回待办（backlog）或移到目标迭代（move + target_sprint）。不可逆。")
+         summarize=lambda p, b: f"关闭迭代「{_sprint_label(b, p.sprint)}」，未完成任务{_close_destination(p, b)}",
+         description="关闭迭代；未完成任务（含待验收）缺省移到下一个迭代（next），也可移回待办（backlog）或移到"
+                     "目标迭代（move + target_sprint）。项目开着自动轮转时会立即开始下一个迭代。不可逆。")
 async def close_sprint(p: CloseSprintParams) -> dict:
     key = await resolve_project_key(p.project_key)
     s = await require_sprint_id(p.sprint, key)

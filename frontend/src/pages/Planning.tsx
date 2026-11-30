@@ -21,7 +21,7 @@ import {
   useSprints,
   useUpdateTask,
 } from '../api/hooks'
-import type { Sprint, SprintWithTasks, Task, TaskBrief } from '../api/types'
+import type { SprintWithTasks, Task, TaskBrief } from '../api/types'
 import TaskCard from '../components/TaskCard'
 import TaskDrawer from '../components/TaskDrawer'
 import CapacityBar from '../components/CapacityBar'
@@ -29,9 +29,10 @@ import NoProjectEmpty from '../components/NoProjectEmpty'
 import CreateSprintDialog from '../components/CreateSprintDialog'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { Icon } from '../components/icons'
-import { SelectWrap, btnPrimary, cardStyle, pageTitleStyle, selStyle, useToast } from '../components/ui'
+import { SelectWrap, btnPrimary, btnSecondary, cardStyle, pageTitleStyle, selStyle, useToast } from '../components/ui'
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { fmtPoints } from '../utils/points'
+import { bizToday, planWindow } from '../utils/sprints'
 import { useT } from '../i18n'
 
 const BACKLOG_ZONE = 'backlog'
@@ -308,13 +309,12 @@ export default function Planning() {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
-  // 规划目标：ACTIVE + PLANNED（当前/下个），按开始日期排
-  const planSprints = useMemo(() => {
-    const list = (sprints ?? []) as SprintWithTasks[]
-    return list
-      .filter((s: Sprint) => s.status === 'ACTIVE' || s.status === 'PLANNED')
-      .sort((a, b) => a.startDate.localeCompare(b.startDate))
-  }, [sprints])
+  // 规划目标：默认当前 + 后两个迭代；自动排期有约 13 个，其余点按钮展开
+  const [showAllSprints, setShowAllSprints] = useState(false)
+  const { visible: planSprints, hidden: hiddenSprints } = useMemo(
+    () => planWindow((sprints ?? []) as SprintWithTasks[], bizToday(), showAllSprints),
+    [sprints, showAllSprints],
+  )
 
   const backlogBriefs = useMemo(() => (planBacklog ?? []).map(toBrief), [planBacklog])
 
@@ -455,6 +455,16 @@ export default function Planning() {
                     onOpenTask={setDrawerTask}
                   />
                 ))
+              )}
+              {!sprintsLoading && (hiddenSprints > 0 || showAllSprints) && (
+                <button
+                  type="button"
+                  className="hover-card"
+                  onClick={() => setShowAllSprints((v) => !v)}
+                  style={{ ...btnSecondary, justifyContent: 'center', flex: 'none' }}
+                >
+                  {showAllSprints ? t.showFewerSprints : t.showAllSprints(hiddenSprints)}
+                </button>
               )}
             </div>
           </div>

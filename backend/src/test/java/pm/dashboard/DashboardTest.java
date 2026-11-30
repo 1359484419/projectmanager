@@ -30,7 +30,7 @@ class DashboardTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects",
-                Map.of("key", "PM", "name", "demo"));
+                Map.of("key", "PM", "name", "demo", "autoRotate", false));
     }
 
     private long createTask(String title, int points, Long sprintId, String status) {

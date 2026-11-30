@@ -55,7 +55,7 @@ uv sync                                        # 依赖（uv.lock 锁定；CI/�
 uv run pytest -q                               # 单测 + 假模型图测试；pg 标记用例需要本地 PG（不可达自动 skip）；默认排除 real_llm
 uv run pytest -m real_llm -q tests/smoke       # 真模型冒烟：需要 .env、后端与 uvicorn 都在跑，会注册临时租户
 uv run uvicorn app.main:app --port 8090        # 本地服务；后端需 PM_ASSISTANT_URL=http://localhost:8090
-curl http://localhost:8090/health              # {"status":"ok","llm":"ok","mcp":"ok"}（llm 探活缓存 60s；mcp 只看子应用是否启动）
+curl http://localhost:8090/health              # {"status":"ok","llm":"ok","mcp":"ok"}（llm 用当前模型发 1 token 真实对话，缓存 60s；mcp 只看子应用是否启动）
 ```
 
 配置只从 `app/settings.py`（pydantic-settings）读 `agent/.env`（gitignored，只放变量名到 `.env.example`）。Java 反代 `/api/t/{slug}/assistant/**` → `http://127.0.0.1:8090/assistant/**`（`AssistantProxyController`，钉死 HTTP/1.1，注入 `X-PM-Tenant`/`X-PM-User`，查询参数 `?project=` → `X-PM-Project`、`?page=` → `X-PM-Page`；客户端自带的这四个头一律丢弃；请求体 >64KB 直接 413）。
@@ -78,7 +78,7 @@ curl http://<IP>:8080/api/health                    # {"status":"ok"}
 - **没有 ORM 自动过滤**（2026-07 已从 JPA 迁到 MyBatis）：隔离完全靠每条 SQL 显式写 `tenant_id = #{tenantId}`。约定写法：Repository 是 `@Mapper` 接口，对 Service 暴露的 `default` 方法负责注入 `TenantContext.require()`，真正的 XML 语句方法以 `T` 结尾（`findOneByIdT`）且 Service 层不直接调。SQL 全部在 `src/main/resources/mapper/*.xml`（namespace = Repository 全限定名），不用注解 SQL。
 - **`MapperTenantGuardTest` 是兜底架构测试**：扫描全部 Mapper XML，凡 `<select|update|delete>` 涉及租户表却不含 `tenant_id` 就失败。确属跨租户的语句在语句内或紧邻前加 `<!-- tenant-guard-exempt: 理由 -->`。**新增租户表时必须把表名加进该测试的 `TENANT_TABLES`**，否则守卫对它无效。全局表只有 `users/tenants/refresh_tokens`。
 - 租户内实体继承 `TenantEntity`；INSERT 由 Mapper 显式写入 tenant_id（实体已有值优先，否则 `TenantContext.require()`）。
-- 无 HTTP 上下文的线程（`SprintRotationJob` 每日 00:05 自动轮转）要逐项目手动 `TenantContext.set(...)` 并在 finally 清理。
+- 无 HTTP 上下文的线程（`SprintRotationJob`：每日 00:05 + 应用启动后各跑一次）要逐项目手动 `TenantContext.set(...)` 并在 finally 清理。
 - 角色校验约定（权限矩阵 harness）：管理动作在控制器方法上标 `@RequireRole`（`pm.common`，默认 ADMIN），`RequireRoleInterceptor` 在 `TenantInterceptor` 之后统一校验，角色不足一律 **403** `{code:"FORBIDDEN", message:"仅管理员可操作"}`（`ApiException.forbiddenAdminOnly()`；Service 内的兜底判定也抛它）。跨租户/非成员仍是 404。矩阵：迭代 start/close/delete、Epic delete、项目 create/update/delete、邀请/移除成员/租户改名 = ADMIN；任务/评论/子任务/Epic 创建编辑、迭代创建 = 全员；删除任务 = 创建者或 ADMIN（`TaskService.delete` 判）；容量覆盖 = ADMIN 或本人（`CapacityService` 判）。**新增 `/api/t/**` 写端点必须二选一**：标 `@RequireRole`，或加进 `WritePermissionMatrixTest.ALL_MEMBERS_WRITABLE` 白名单，否则架构测试失败。
 
 ### 认证
@@ -113,6 +113,15 @@ curl http://<IP>:8080/api/health                    # {"status":"ok"}
 ### 数据库
 
 Flyway 迁移在 `backend/src/main/resources/db/migration/V*.sql`，前向增量、只加不改（保证回滚旧 jar 兼容）。新表要同时写 Mapper XML、`@Mapper` 接口、并按上文加入租户守卫。
+
+### 迭代自动排期与结果快照
+
+- `SprintService.ensureSchedule` 是唯一的排期入口（新建项目、打开自动轮转、每日 job、手动关闭后都调它），幂等：轮转过期 ACTIVE → 没有 ACTIVE 就启动一个 → 排满今天起 6 个月（`HORIZON_MONTHS`）。只处理 `auto_rotate=true` 的项目；早已过期的 PLANNED 不启动。空档 ≥7 天（`MIN_GAP_DAYS`）才补建，更短的由下一个迭代提前开始。改默认周期走 `reschedule`，只删 `auto_created`、未开始、无任务且无容量设置的迭代。
+- 关闭（手动/轮转）都经 `settle`：**先写结果快照再移走未完成任务**（未完成 = 非 DONE，含待验收）。`CloseSprintRequest.unfinished` 缺省 `NEXT`；自动轮转项目手动关闭会立即启动下一个迭代（从今天开始，原定结束日不变）。历史完成情况只能读快照（`sprint_results` / `sprint_result_tasks`，`GET /sprints/{id}/result`），不能按 `tasks.sprint_id` 现算；`estimated=true` 是 V18 按操作记录补的旧数据。
+- 项目进度 `GET /projects/{key}/progress`：按任务数，只有 DONE 算完成，RECORD 不计入。
+- 改锁相关代码注意：`findByKeyForUpdate` 带 `flushCache="true"`，否则拿到锁后重读会命中 MyBatis 一级缓存里的旧数据。
+- 测试需要手动控制迭代时，建项目传 `"autoRotate": false`（缺省 true 会立即开始迭代 1）。
+- 「下一个迭代」前端用 `utils/sprints.ts::upcomingSprints`、Python 用 `_resolve.next_planned`，都跳过过期未启动的。
 
 ### 任务模型
 

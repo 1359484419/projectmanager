@@ -39,7 +39,7 @@ class RecordPrivacyTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         assertThat(fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects",
-                Map.of("key", "PM", "name", "demo")).getStatusCode().value()).isEqualTo(200);
+                Map.of("key", "PM", "name", "demo", "autoRotate", false)).getStatusCode().value()).isEqualTo(200);
         ResponseEntity<Map> sprint = fx.exchange(fx.adminTokenA, HttpMethod.POST,
                 base + "/projects/PM/sprints", Map.of());
         sprintId = sprint.getBody().get("id");

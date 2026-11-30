@@ -25,6 +25,8 @@ import type {
   MyTenant,
   NotificationList,
   Project,
+  ProjectProgress,
+  SprintResult,
   Roadmap,
   Sprint,
   SprintWithTasks,
@@ -47,6 +49,8 @@ export const qk = {
   backlog: (slug: string, key: string) => [slug, 'projects', key, 'backlog'] as const,
   dashboard: (slug: string, key: string) => [slug, 'projects', key, 'dashboard'] as const,
   roadmap: (slug: string, key: string) => [slug, 'projects', key, 'roadmap'] as const,
+  progress: (slug: string, key: string) => [slug, 'projects', key, 'progress'] as const,
+  sprintResult: (slug: string, sprintId: number) => [slug, 'sprints', sprintId, 'result'] as const,
   epics: (slug: string, key: string) => [slug, 'projects', key, 'epics'] as const,
   sprints: (slug: string, key: string, withTasks: boolean) =>
     [slug, 'projects', key, 'sprints', { withTasks }] as const,
@@ -320,6 +324,26 @@ export function useRoadmap(slug: string, key: string) {
     queryKey: qk.roadmap(slug, key),
     queryFn: () => api<Roadmap>(`${t(slug)}/projects/${key}/roadmap`),
     enabled: !!slug && !!key,
+  })
+}
+
+/** 项目总进度：看板拖动只刷新看板缓存，所以每次进入页面都重新取。 */
+export function useProjectProgress(slug: string, key: string) {
+  return useQuery({
+    queryKey: qk.progress(slug, key),
+    queryFn: () => api<ProjectProgress>(`${t(slug)}/projects/${key}/progress`),
+    enabled: !!slug && !!key,
+    refetchOnMount: 'always',
+  })
+}
+
+/** 迭代完成情况：已结束的读关闭时保存的结果，其余读当前任务。 */
+export function useSprintResult(slug: string, sprintId: number) {
+  return useQuery({
+    queryKey: qk.sprintResult(slug, sprintId),
+    queryFn: () => api<SprintResult>(`${t(slug)}/sprints/${sprintId}/result`),
+    enabled: !!slug,
+    refetchOnMount: 'always',
   })
 }
 

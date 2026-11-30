@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- sprint_results / sprint_result_tasks 租户表：所有语句显式 tenant_id 条件 -->
+<mapper namespace="pm.sprint.SprintResultRepository">
+
+    <insert id="insertResultT">
+        INSERT INTO sprint_results (sprint_id, tenant_id, closed_at, estimated)
+        VALUES (#{sprintId}, #{tenantId}, #{closedAt}, FALSE)
+    </insert>
+
+    <insert id="insertTasksT">
+        INSERT INTO sprint_result_tasks (tenant_id, sprint_id, task_id, seq, type, title, points,
+                                         status, moved_to_sprint_id, moved_to_name)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{tenantId}, #{sprintId}, #{r.taskId}, #{r.seq}, #{r.type}, #{r.title},
+             #{r.points,jdbcType=NUMERIC}, #{r.status},
+             #{r.movedToSprintId,jdbcType=BIGINT}, #{r.movedToName,jdbcType=VARCHAR})
+        </foreach>
+    </insert>
+
+    <select id="findSummariesT" resultType="pm.sprint.SprintResult$Summary">
+        SELECT r.sprint_id, r.closed_at, r.estimated,
+               COUNT(t.id) AS total,
+               COUNT(t.id) FILTER (WHERE t.status = 'DONE') AS done,
+               COUNT(t.id) FILTER (WHERE t.moved_to_sprint_id IS NOT NULL) AS carried
+        FROM sprint_results r
+        JOIN sprints s ON s.id = r.sprint_id AND s.tenant_id = r.tenant_id
+        LEFT JOIN sprint_result_tasks t ON t.sprint_id = r.sprint_id AND t.tenant_id = r.tenant_id
+        WHERE r.tenant_id = #{tenantId}
+          AND s.project_id = #{projectId}
+        <if test="sprintId != null">
+          AND r.sprint_id = #{sprintId}
+        </if>
+        GROUP BY r.sprint_id, r.closed_at, r.estimated
+    </select>
+
+    <select id="findTasksT" resultType="pm.sprint.SprintResult$TaskRow">
+        SELECT task_id, seq, type, title, points, status, moved_to_sprint_id, moved_to_name
+        FROM sprint_result_tasks
+        WHERE sprint_id = #{sprintId} AND tenant_id = #{tenantId}
+        ORDER BY (status = 'DONE') DESC, seq ASC
+    </select>
+
+</mapper>

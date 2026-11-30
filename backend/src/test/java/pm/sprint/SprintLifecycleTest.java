@@ -33,7 +33,7 @@ class SprintLifecycleTest extends IntegrationTest {
         fx = new TwoTenantsFixture(rest);
         base = "/api/t/" + fx.slugA;
         ResponseEntity<Map> p = fx.exchange(fx.adminTokenA, HttpMethod.POST,
-                base + "/projects", Map.of("key", "PM", "name", "demo"));
+                base + "/projects", Map.of("key", "PM", "name", "demo", "autoRotate", false));
         assertThat(p.getStatusCode().value()).isEqualTo(200);
     }
 

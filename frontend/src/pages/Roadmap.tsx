@@ -1,4 +1,4 @@
-// Roadmap：按季度分组的 Epic 路线图。
+// Roadmap：项目总进度 + 迭代进度带（ProjectProgress）+ 按季度分组的长期计划。
 // 视觉真源：docs/design/mock/markup.html ROADMAP + EPIC MODAL 节。
 // 数据：GET /api/t/{slug}/projects/{key}/roadmap（useRoadmap，后端已按季度分组）。
 // 项目选择：?project=KEY 深链优先 → 顶栏切换器选中的项目 → 第一个（与 Dashboard 一致）。
@@ -10,12 +10,15 @@ import {
   useDeleteEpic,
   useEpics,
   useMyTenants,
+  useProjectProgress,
   useProjects,
   useRoadmap,
   useUpdateEpic,
 } from '../api/hooks'
 import type { Epic, RoadmapEpic, TaskBrief } from '../api/types'
 import EpicCard from '../components/EpicCard'
+import ProjectProgress from '../components/ProjectProgress'
+import { SimpleProgressBar } from '../components/ProgressBar'
 import TaskDrawer from '../components/TaskDrawer'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import { Icon } from '../components/icons'
@@ -25,6 +28,7 @@ import {
   btnGhost,
   btnPrimary,
   btnSecondary,
+  cardStyle,
   inputStyle,
   labelStyle,
   pageTitleStyle,
@@ -379,13 +383,14 @@ export default function Roadmap() {
   const storedProjectKey = useSelectedProjectKey(slug)
   const projectKey = resolveProjectKey(searchParams.get('project'), storedProjectKey, projects.data)
   const roadmap = useRoadmap(slug, projectKey)
+  const progress = useProjectProgress(slug, projectKey)
   const epics = useEpics(slug, projectKey)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingEpic, setEditingEpic] = useState<RoadmapEpic | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const t = useT()
 
-  if (projects.isLoading || (projectKey && roadmap.isLoading)) {
+  if (projects.isLoading || (projectKey && (roadmap.isLoading || progress.isLoading))) {
     return <RoadmapSkeleton />
   }
   if (projects.isError) {
@@ -404,6 +409,7 @@ export default function Roadmap() {
   }
 
   const groups = roadmap.data ?? []
+  const unplanned = progress.data?.unplanned
   return (
     <div style={pageStyle}>
       {/* 标题行 */}
@@ -421,12 +427,34 @@ export default function Roadmap() {
         </button>
       </div>
 
+      {progress.data ? (
+        <ProjectProgress key={projectKey} slug={slug} projectKey={projectKey} progress={progress.data} />
+      ) : (
+        <p style={{ fontSize: 13, color: 'var(--type-bug)' }}>
+          {t.progressLoadFailed(apiErrorMessage(progress.error, t))}
+        </p>
+      )}
+
+      <h2 style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--dim)', margin: '0 0 10px' }}>
+        {t.epicsSection}
+      </h2>
+      {groups.length > 0 && unplanned && unplanned.total > 0 && (
+        <div style={{ ...cardStyle, padding: '12px 15px', marginBottom: 14 }}>
+          <div style={{ display: 'flex', fontSize: 13, marginBottom: 8 }}>
+            <span style={{ flex: 1 }}>{t.unplannedTasks}</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--faint)' }}>
+              {unplanned.done}/{unplanned.total}
+            </span>
+          </div>
+          <SimpleProgressBar done={unplanned.done} total={unplanned.total} color="var(--todo)" />
+        </div>
+      )}
       {groups.length === 0 ? (
         <div
           style={{
             border: '1px dashed var(--border-strong)',
             borderRadius: 11,
-            padding: '48px 24px',
+            padding: '24px',
             textAlign: 'center',
             fontSize: 13,
             color: 'var(--dim)',

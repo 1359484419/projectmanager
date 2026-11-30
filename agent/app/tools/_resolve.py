@@ -4,8 +4,11 @@
 """
 import re
 from collections.abc import Callable, Mapping
+from datetime import date, datetime
+
 from app.harness.auth import current_ctx
 from app.tools._client import PmApiError, client
+from app.tools._params import SHANGHAI
 
 TASK_KEY_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9]*)-(\d+)\s*$")
 SELF_ALIASES: frozenset[str] = frozenset({"me", "我", "自己", "本人", "我自己", "myself"})
@@ -135,6 +138,14 @@ def groups_with_keys(project_key: str, groups: dict | None) -> dict | None:
 
 # ---------- 迭代 ----------
 
+def next_planned(sprints: list[dict], today: date | None = None) -> dict | None:
+    """「下一个迭代」= 最早的、还没过期的 PLANNED；只有过期未启动的才退回它们（页内助手与 MCP 共用）。"""
+    day = (today or datetime.now(SHANGHAI).date()).isoformat()
+    planned = sorted((s for s in sprints if s.get("status") == "PLANNED"),
+                     key=lambda s: (str(s.get("endDate") or day) < day, s.get("startDate") or "", s.get("id") or 0))
+    return planned[0] if planned else None
+
+
 async def resolve_sprint(ref: str, project_key: str) -> dict:
     """current/next/backlog/名称 → SprintView；backlog 返回 {"id": None, "name": "待办"}。"""
     q = (ref or "current").strip()
@@ -148,10 +159,8 @@ async def resolve_sprint(ref: str, project_key: str) -> dict:
                 return s
         raise NotFound("当前没有进行中的迭代，可用 list_sprints 查看或 start_sprint 开始一个")
     if low in SPRINT_NEXT:
-        planned = sorted((s for s in sprints if s.get("status") == "PLANNED"),
-                         key=lambda s: (s.get("startDate") or "", s.get("id") or 0))
-        if planned:
-            return planned[0]
+        if planned := next_planned(sprints):
+            return planned
         raise NotFound("没有已计划的下一个迭代", code=NEXT_SPRINT_MISSING)
     return _pick("迭代", q, sprints,
                  exact=lambda s: str(s.get("name", "")).lower() == low,

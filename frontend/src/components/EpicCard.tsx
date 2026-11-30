@@ -1,7 +1,8 @@
 // EpicCard：路线图 Epic 卡片。
 // 视觉真源：docs/design/mock/markup.html ROADMAP 节 —— 左侧 4px 色条 + 名称 + mono done/total
-// + 6px 进度条（pct 填充 epic 自身色）+ 任务紧凑行列表（TaskCard variant="row"）。
+// + 四态分段进度条（按任务数，与项目总进度同一口径）+ 任务紧凑行列表（TaskCard variant="row"）。
 import type { RoadmapEpic, TaskBrief } from '../api/types'
+import { StatusProgressBar, type StatusCounts } from './ProgressBar'
 import TaskCard from './TaskCard'
 import { Badge } from './ui'
 import { useT } from '../i18n'
@@ -21,10 +22,8 @@ export interface EpicCardProps {
 export default function EpicCard({ epic, projectKey, onTaskClick, onEdit }: EpicCardProps) {
   const t = useT()
   const color = epic.color || DEFAULT_COLOR
-  const pct =
-    epic.totalPoints > 0
-      ? Math.max(0, Math.min(100, Math.round((epic.donePoints / epic.totalPoints) * 100)))
-      : 0
+  const counts: StatusCounts = { TODO: 0, IN_PROGRESS: 0, COMPLETED: 0, DONE: 0 }
+  for (const task of epic.tasks) counts[task.status] += 1
 
   return (
     <div
@@ -96,34 +95,13 @@ export default function EpicCard({ epic, projectKey, onTaskClick, onEdit }: Epic
               flex: 'none',
             }}
           >
-            {epic.donePoints}/{epic.totalPoints}
+            {counts.DONE}/{epic.tasks.length}
           </span>
         </div>
 
         {/* 进度条 */}
-        <div
-          role="progressbar"
-          aria-valuenow={pct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          style={{
-            height: 6,
-            borderRadius: 4,
-            background: 'var(--card-2)',
-            overflow: 'hidden',
-            marginBottom: 10,
-          }}
-        >
-          <span
-            style={{
-              display: 'block',
-              height: '100%',
-              width: `${pct}%`,
-              background: color,
-              borderRadius: 4,
-              transition: 'width .2s',
-            }}
-          />
+        <div style={{ marginBottom: 10 }}>
+          <StatusProgressBar counts={counts} height={6} />
         </div>
 
         {/* 任务列表（紧凑行） */}

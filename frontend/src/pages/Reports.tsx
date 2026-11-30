@@ -8,6 +8,7 @@ import { SelectWrap, btnPrimary, cardStyle, pageTitleStyle } from '../components
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { fmtPoints } from '../utils/points'
+import { reportSprints } from '../utils/sprints'
 import { resolveProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { useT, type Translations } from '../i18n'
 
@@ -271,11 +272,8 @@ export default function Reports() {
 
   const { data: sprints, isLoading: sprintsLoading } = useSprints(slug, projectKey)
 
-  // 下拉候选：倒序（新的在前），含 CLOSED；默认选 ACTIVE，否则最新一个
-  const ordered: Sprint[] = useMemo(() => {
-    if (!sprints) return []
-    return [...sprints].sort((a, b) => (a.startDate < b.startDate ? 1 : -1))
-  }, [sprints])
+  // 下拉候选：倒序（新的在前），不含未开始的；默认选 ACTIVE，否则最新一个
+  const ordered: Sprint[] = useMemo(() => reportSprints(sprints as Sprint[] | undefined), [sprints])
 
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const effectiveId =

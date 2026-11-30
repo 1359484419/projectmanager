@@ -1355,7 +1355,7 @@ export default function TaskDrawer({ slug, projectKey, task: seed, onClose }: Ta
                 {sprintChoices.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
-                    {s.status === 'ACTIVE' ? `（${t.sprintInProgress}）` : s.status === 'CLOSED' ? `（${t.sprintEnded}）` : ''}
+                    {s.status === 'ACTIVE' ? `（${t.sprintInProgress}）` : s.status === 'CLOSED' ? `（${t.sprintEnded}）` : `（${s.startDate.slice(5)}）`}
                   </option>
                 ))}
               </select>
