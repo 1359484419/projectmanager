@@ -117,7 +117,8 @@ mkdir -p /opt/pm/backups/db
 # 备份目录归 postgres（pg_dump 以 postgres 用户走 peer 认证），仅属主可读
 chown postgres:postgres /opt/pm/backups/db
 chmod 700 /opt/pm/backups/db
-cp "$(dirname "$0")/db-backup.sh" /opt/pm/db-backup.sh
+# deploy.sh 会把本目录文件直接放进 /opt/pm，此时源和目标是同一个文件，cp 会报错并中断部署
+[ "$(dirname "$0")/db-backup.sh" -ef /opt/pm/db-backup.sh ] || cp "$(dirname "$0")/db-backup.sh" /opt/pm/db-backup.sh
 chown root:root /opt/pm/db-backup.sh
 chmod 755 /opt/pm/db-backup.sh
 cp "$(dirname "$0")/pm-db-backup.service" /etc/systemd/system/pm-db-backup.service
