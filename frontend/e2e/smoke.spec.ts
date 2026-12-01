@@ -173,6 +173,23 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await expect(page.getByText('完成 1 / 3（33%）')).toBeVisible()
   await page.screenshot({ path: 'test-results/roadmap-after-close.png' })
 
+  // ---------- 评论和变更历史直接显示姓名，不显示「用户 #id」 ----------
+  await nav(page, '看板')
+  await page.getByText('冒烟任务二').click()
+  await page.getByLabel('评论内容').fill('这是一条评论')
+  await page.getByLabel('评论内容').press('Enter')
+  await expect(page.getByText('这是一条评论', { exact: true })).toBeVisible()
+  const drawer = page.getByRole('dialog', { name: /^任务详情/ })
+  await expect(drawer.locator('span', { hasText: /^冒烟用户$/ })).toBeVisible()
+  await expect(drawer.getByText(/用户 #/)).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/comment-author.png' })
+  await drawer.getByText('变更历史', { exact: true }).click()
+  await expect(drawer.getByText(/创建了任务/)).toBeVisible()
+  await expect(drawer.locator(':not(option):not(select)', { hasText: /^冒烟用户/ }).last()).toBeVisible()
+  await expect(drawer.getByText(/用户 #/)).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/activity-actor.png' })
+  await drawer.getByLabel('关闭').click()
+
   // ---------- 13. 帮助：左侧展开章节列表，正文和截图都能加载 ----------
   await page.getByRole('button', { name: '帮助', exact: true }).click()
   await page.locator('#side-help-list').getByRole('link', { name: '新建任务', exact: true }).click()

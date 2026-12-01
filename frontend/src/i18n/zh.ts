@@ -144,6 +144,7 @@ const zh = {
   createdTask: '创建了任务',
   postedComment: '发表了评论',
   changedField: (field: string, oldV: string, newV: string) => `把${field}从 ${oldV} 改为 ${newV}`,
+  systemActor: '系统',
   userN: (id: number) => `用户 #${id}`,
   fieldStatus: '状态',
   fieldPoints: '天数',

@@ -144,6 +144,7 @@ const en: typeof import('./zh').default = {
   createdTask: 'created this task',
   postedComment: 'posted a comment',
   changedField: (field: string, oldV: string, newV: string) => `changed ${field} from ${oldV} to ${newV}`,
+  systemActor: 'System',
   userN: (id: number) => `User #${id}`,
   fieldStatus: 'Status',
   fieldPoints: 'Points',

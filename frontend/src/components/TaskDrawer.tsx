@@ -50,6 +50,7 @@ import { avatarColor } from './TaskCard'
 import TypeIcon from './TypeIcon'
 import { ConfirmDialog, SelectWrap, selStyle, statusColor, statusOptions, typeOptions, useToast } from './ui'
 import { POINTS_CHOICES, fmtPoints } from '../utils/points'
+import { personName } from '../utils/personName'
 import { isAttachmentTooLarge, isImageAttachment } from '../utils/attachments'
 import { fetchImageUrl, uploadTaskImage, useTaskImages } from '../api/hooks'
 import { fetchSubtaskImageUrl, uploadSubtaskImage, useDeleteSubtaskImage, useSubtaskImages } from '../api/hooks'
@@ -76,7 +77,7 @@ function activityFieldLabel(t: Translations): Record<string, string> {
 }
 
 function activityWho(a: Activity, t: Translations): string {
-  return a.actorName ?? t.userN(a.actorId)
+  return personName(a.actorName, a.actorId, t)
 }
 
 /** 枚举值转设计稿中文文案（状态/类型），映射不到的原样返回 */
@@ -184,7 +185,7 @@ function CommentsTab({ slug, taskId }: { slug: string; taskId: number }) {
       {comments.data && comments.data.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 14 }}>
           {comments.data.map((c) => {
-            const who = c.authorName ?? t.userN(c.authorId)
+            const who = personName(c.authorName, c.authorId, t)
             return (
               <div key={c.id} style={{ display: 'flex', gap: 10 }}>
                 <span

@@ -328,7 +328,7 @@ export interface Comment {
   id: number
   taskId?: number
   authorId: number
-  authorName?: string
+  authorName?: string | null
   body: string
   createdAt: string
 }
@@ -336,8 +336,9 @@ export interface Comment {
 export interface Activity {
   id: number
   taskId?: number
-  actorId: number
-  actorName?: string
+  /** 系统操作（自动轮转等）没有操作人：actorId 与 actorName 都为 null */
+  actorId: number | null
+  actorName?: string | null
   type: string
   oldValue: string | null
   newValue: string | null

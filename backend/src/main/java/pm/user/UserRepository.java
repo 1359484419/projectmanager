@@ -4,7 +4,11 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -27,6 +31,17 @@ public interface UserRepository {
             return List.of();
         }
         return findAllByIdList(list);
+    }
+
+    /**
+     * 批量查显示名（id → 姓名）：忽略 null，去重后只查一次。已退出团队的人仍能查到，历史内容才能一直显示原名。
+     * 只能传本租户数据里出现的用户 id。返回 HashMap，允许 get(null)（系统操作没有操作人）。
+     */
+    default Map<Long, String> displayNames(Collection<Long> ids) {
+        Map<Long, String> names = new HashMap<>();
+        findAllById(ids.stream().filter(Objects::nonNull).distinct().toList())
+                .forEach(u -> names.put(u.getId(), u.getDisplayName()));
+        return names;
     }
 
     /** 与 JpaRepository.save 语义一致：id 为 null 走 INSERT（回填 id），否则全字段 UPDATE。 */

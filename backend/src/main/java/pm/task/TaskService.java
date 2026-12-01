@@ -26,6 +26,7 @@ public class TaskService {
     private final pm.epic.EpicRepository epics;
     private final pm.tenantadmin.MembershipRepository memberships;
     private final pm.notification.NotificationService notifications;
+    private final pm.user.UserRepository users;
 
     public TaskService(TaskRepository tasks, ProjectRepository projects,
                        ActivityRepository activityRepo, pm.comment.CommentRepository commentRepo,
@@ -33,7 +34,8 @@ public class TaskService {
                        ActivityRecorder recorder,
                        RankService rankService, pm.sprint.SprintRepository sprints,
                        pm.epic.EpicRepository epics, pm.tenantadmin.MembershipRepository memberships,
-                       pm.notification.NotificationService notifications) {
+                       pm.notification.NotificationService notifications,
+                       pm.user.UserRepository users) {
         this.tasks = tasks;
         this.projects = projects;
         this.activityRepo = activityRepo;
@@ -45,6 +47,7 @@ public class TaskService {
         this.epics = epics;
         this.memberships = memberships;
         this.notifications = notifications;
+        this.users = users;
     }
 
     // ---------- 视图 ----------
@@ -74,10 +77,11 @@ public class TaskService {
     }
 
     public record ActivityView(Long id, String type, String oldValue, String newValue,
-                               Long actorId, Activity.Source source, Instant at) {
-        static ActivityView from(Activity a) {
+                               Long actorId, String actorName, Activity.Source source, Instant at) {
+        /** 系统操作（自动轮转等）没有操作人，actorId 与 actorName 都为 null。 */
+        static ActivityView from(Activity a, Map<Long, String> names) {
             return new ActivityView(a.getId(), a.getType(), a.getOldValue(), a.getNewValue(),
-                    a.getActorId(), a.getSource(), a.getAt());
+                    a.getActorId(), names.get(a.getActorId()), a.getSource(), a.getAt());
         }
     }
 
@@ -323,9 +327,10 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<ActivityView> activities(Long taskId) {
         requireById(taskId);
-        return activityRepo.findByTaskIdOrderByAtDescIdDesc(taskId).stream()
-                .map(ActivityView::from)
-                .toList();
+        List<Activity> list = activityRepo.findByTaskIdOrderByAtDescIdDesc(taskId);
+        // 系统操作的 actorId 为 null，Stream.toList() 允许 null 元素
+        Map<Long, String> names = users.displayNames(list.stream().map(Activity::getActorId).toList());
+        return list.stream().map(a -> ActivityView.from(a, names)).toList();
     }
 
     /**
