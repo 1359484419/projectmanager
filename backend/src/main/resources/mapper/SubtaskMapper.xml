@@ -13,7 +13,7 @@
         SELECT <include refid="columns"/>
         FROM subtasks
         WHERE task_id = #{taskId} AND tenant_id = #{tenantId}
-        ORDER BY rank ASC
+        ORDER BY rank ASC, id ASC
     </select>
 
     <select id="findOneByIdT" resultType="pm.task.Subtask">
@@ -29,13 +29,14 @@
         WHERE task_id = #{taskId} AND tenant_id = #{tenantId}
     </select>
 
-    <!-- 列表/看板角标：按任务批量聚合计数，一次查询避免 N+1。
+    <!-- 列表/看板角标：按任务批量聚合计数和「下一步」（按 rank 第一个未完成的标题），一次查询避免 N+1。
          调用方只传「当前用户可见」的任务 id（backlog/看板 SQL 已排除 RECORD；
          记录列表只查本人创建），不会泄漏他人私有记录的子任务数。 -->
     <select id="countByTaskIdsT" resultType="pm.task.SubtaskCount">
         SELECT task_id AS taskId,
                count(*) AS total,
-               count(*) FILTER (WHERE done) AS done
+               count(*) FILTER (WHERE done) AS done,
+               (array_agg(title ORDER BY rank ASC, id ASC) FILTER (WHERE NOT done))[1] AS nextTitle
         FROM subtasks
         WHERE tenant_id = #{tenantId}
           AND task_id IN

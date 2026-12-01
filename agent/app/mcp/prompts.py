@@ -73,10 +73,12 @@ def weekly_report(project_key: str | None = None) -> str:
 def plan_from_notes(notes: str) -> str:
     return (
         "把下面的工作记录整理成任务并创建。步骤：\n"
-        "1. 每条整理成 {type: STORY/BUG/TASK, title: 动宾短语一句话, description?, points?}；天数不确定就留空，不要编造。\n"
+        "1. 先归类：同一个目标只建一个任务，步骤按先后放进 subtasks；能接着已有任务做的，用 create_subtask 加进去，不要新建。"
+        "每条整理成 {type: STORY/BUG/TASK, title: 一句话说清要达成什么, description?, points?, subtasks?}；"
+        "天数不确定就留空，不要编造。\n"
         "2. 需要挂长期计划或指定负责人时，先 get_project_overview / list_members 核对名称。\n"
         '3. 先调 create_tasks(dry_run=true, sprint="current|next|backlog", tasks=[...]) 拿预览，'
-        "把清单（标题/类型/天数/负责人/长期计划/迭代）表格展示给我确认。\n"
+        "把清单（标题/子任务/类型/天数/负责人/长期计划/迭代）表格展示给我确认。\n"
         "4. 我确认后再去掉 dry_run 正式创建（单次 ≤20 条，更多分批），把返回的展示号回显给我；failed 逐条说明原因。\n\n"
         "<notes>\n" + notes.strip() + "\n</notes>"
     )

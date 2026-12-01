@@ -212,44 +212,41 @@ function BacklogRow({
   }
 
   return (
-    <div className="task-row" style={{ display: 'flex', alignItems: 'center', borderRadius: 7 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <TaskCard
-          task={task}
-          projectKey={projectKey}
-          variant="row"
-          unassignedTag={unassignedTag}
-          onClick={onOpen}
-        />
-      </div>
-      <button
-        onClick={moveToSprint}
-        disabled={!target || updateTask.isPending}
-        className={target ? 'hover-accent' : undefined}
-        title={target ? t.moveToSprintTarget(target.name) : t.noSprintToMove}
-        aria-label={t.moveToSprintAria(projectKey + '-' + task.seq)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 5,
-          height: 26,
-          marginRight: 10,
-          padding: '0 9px',
-          borderRadius: 6,
-          border: '1px solid var(--border)',
-          background: 'transparent',
-          color: target ? 'var(--dim)' : 'var(--faint)',
-          fontSize: 11.5,
-          cursor: target ? 'pointer' : 'not-allowed',
-          whiteSpace: 'nowrap',
-          flex: 'none',
-          transition: '.1s',
-        }}
-      >
-        {t.moveToSprint}
-        <Icon name="arrowRight" size={12} style={{ display: 'flex' }} />
-      </button>
-    </div>
+    <TaskCard
+      task={task}
+      projectKey={projectKey}
+      variant="row"
+      unassignedTag={unassignedTag}
+      onClick={onOpen}
+      trailing={
+        <button
+          onClick={moveToSprint}
+          disabled={!target || updateTask.isPending}
+          className={target ? 'hover-accent' : undefined}
+          title={target ? t.moveToSprintTarget(target.name) : t.noSprintToMove}
+          aria-label={t.moveToSprintAria(projectKey + '-' + task.seq)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            height: 26,
+            padding: '0 9px',
+            borderRadius: 6,
+            border: '1px solid var(--border)',
+            background: 'transparent',
+            color: target ? 'var(--dim)' : 'var(--faint)',
+            fontSize: 11.5,
+            cursor: target ? 'pointer' : 'not-allowed',
+            whiteSpace: 'nowrap',
+            flex: 'none',
+            transition: '.1s',
+          }}
+        >
+          {t.moveToSprint}
+          <Icon name="arrowRight" size={12} style={{ display: 'flex' }} />
+        </button>
+      }
+    />
   )
 }
 

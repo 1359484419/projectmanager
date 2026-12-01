@@ -214,10 +214,19 @@ async def resolve_epic(name: str, project_key: str) -> dict:
 
 # ---------- 子任务 ----------
 
-async def resolve_subtask(task: dict, subtask_title: str) -> dict:
+async def resolve_subtask(task: dict, subtask_title: str, *, exact_only: bool = False) -> dict:
+    """exact_only：只认完全一致的标题（忽略首尾空格与大小写）。MCP 没有确认卡，不能按部分匹配直接修改。"""
     q = (subtask_title or "").strip()
     low = q.lower()
     subs = await client().get(f"/tasks/{task['id']}/subtasks") or []
+    if exact_only:
+        hits = [s for s in subs if str(s.get("title", "")).strip().lower() == low]
+        if len(hits) == 1:
+            return hits[0]
+        titles = [str(s.get("title", "")) for s in hits or subs]
+        if hits:
+            raise Ambiguous(f"有 {len(hits)} 个同名子任务「{q}」，请先在网页上改名再操作", titles)
+        raise NotFound(f"没有标题完全一致的子任务「{q}」。现有子任务：{'、'.join(titles) or '无'}")
     return _pick("子任务", q, subs,
                  exact=lambda s: str(s.get("title", "")).lower() == low,
                  partial=lambda s: low in str(s.get("title", "")).lower(),

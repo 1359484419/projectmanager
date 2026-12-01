@@ -89,8 +89,8 @@ curl http://<服务器IP>:8080/api/health   # → {"status":"ok"}
 | 级别 | 工具 |
 |---|---|
 | 读（readOnlyHint） | `list_projects`、`get_project_overview`、`list_my_work`（跨项目、`done_since` / `updated_since` / `status_changed_since`，日报周报按 `statusChangedAt` 判「今日完成」）、`get_task`、`search_tasks`、`get_board`、`list_members` |
-| 写 L1 创建 | `create_tasks`（批量 ≤20，`dry_run` 预览，`assignee` / `unassigned`，逐条 `created[]` + `failed[]`）、`add_comment`、`create_subtask` |
-| 写 L2 修改（idempotentHint） | `update_task_status`、`update_task`、`move_task_to_sprint` |
+| 写 L1 创建 | `create_tasks`（批量 ≤20，`dry_run` 预览，`assignee` / `unassigned`，`subtasks` 随任务一起建子任务，逐条 `created[]` + `failed[]`）、`add_comment`、`create_subtask` |
+| 写 L2 修改（idempotentHint） | `update_task_status`、`update_task`、`move_task_to_sprint`、`update_subtask`（打勾 / 改名） |
 | 写 L3 不可逆（destructiveHint） | `close_sprint`、`start_sprint` —— `confirm: true` 必填，调用前必须先向用户展示影响并获得确认 |
 
 旧版（Java 内置 MCP）的 6 个工具名仍可用：`list_sprints` / `list_epics` / `list_my_tasks` 保留为独立工具；`list_projects` / `create_tasks` / `update_task_status` 同名且旧形参 `projectKey` / `target` / `taskSeq` 仍被接受。资源：`pm://projects`、`pm://me/work`、`pm://projects/{key}/sprints/current`。删除类、成员管理、记录（RECORD）不对外开放，请用网页或页内助手。用法与安全规则详见 [skill/SKILL.md](skill/SKILL.md)。

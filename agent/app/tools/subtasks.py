@@ -49,6 +49,10 @@ async def _before_update_subtask(p: UpdateSubtaskParams) -> dict:
 async def update_subtask(p: UpdateSubtaskParams) -> dict:
     t = await resolve_task(p.task_key)
     s = await resolve_subtask(t, p.subtask_title)
+    return await patch_subtask(s, p)
+
+
+async def patch_subtask(s: dict, p: UpdateSubtaskParams) -> dict:
     body: dict = {}
     if p.done is not None:
         body["done"] = p.done

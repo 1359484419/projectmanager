@@ -26,7 +26,7 @@ H = {"Authorization": "Bearer pmt_x", "X-PM-Tenant": "acme", "X-PM-User": "7"}
 CORE_TOOLS = {
     "list_projects", "get_project_overview", "list_my_work", "get_task", "search_tasks", "get_board", "list_members",
     "create_tasks", "add_comment", "create_subtask", "update_task_status", "update_task", "move_task_to_sprint",
-    "close_sprint", "start_sprint",
+    "update_subtask", "close_sprint", "start_sprint",
 }
 ALIAS_TOOLS = {"list_sprints", "list_epics", "list_my_tasks"}   # 旧 Java 名；另三个旧名与新名相同（同工具兼容旧形参）
 SCHEMA_CHARS_LIMIT = 12000
@@ -113,7 +113,7 @@ async def test_tool_annotations_by_risk():
         assert by[n].input_schema["properties"]["confirm"]["type"] == "boolean"
         assert "confirm" in by[n].input_schema["required"]
         assert "展示" in by[n].description, f"{n} 描述应要求先向用户展示影响"
-    for n in ("update_task_status", "update_task", "move_task_to_sprint"):
+    for n in ("update_task_status", "update_task", "move_task_to_sprint", "update_subtask"):
         assert by[n].annotations.idempotent_hint is True and by[n].annotations.destructive_hint is False, n
     for n in ("create_tasks", "add_comment", "create_subtask"):
         assert by[n].annotations.read_only_hint is False and by[n].annotations.destructive_hint is False, n
@@ -406,6 +406,131 @@ async def test_create_tasks_partial_failure_reports_created_and_failed():
     assert res.is_error is not True
     assert [c["title"] for c in d["created"]] == ["一", "三"]
     assert d["failed"] == [{"index": 1, "title": "二", "code": "VALIDATION", "message": "标题过长"}]
+
+
+@respx.mock
+async def test_create_tasks_with_subtasks_previews_then_creates_in_order():
+    mock_common()
+    task_post = respx.post(f"{BASE}/projects/PM/tasks").mock(return_value=ok(
+        {"id": 500, "seq": 50, "displayKey": "PM-50", "title": "上线小程序", "type": "TASK", "status": "TODO"}))
+    titles: list[str] = []
+
+    def _sub(request):
+        titles.append(json.loads(request.content)["title"])
+        return httpx.Response(200, json={"id": 900 + len(titles), "taskId": 500, "title": titles[-1], "done": False})
+
+    respx.post(f"{BASE}/tasks/500/subtasks").mock(side_effect=_sub)
+    args = {"project_key": "PM", "tasks": [{"title": "上线小程序", "subtasks": [" 提交备案 ", "提交审核"]}]}
+    async with mcp_session(make_app()) as s:
+        dry = await s.call_tool("create_tasks", {**args, "dry_run": True})
+        assert task_post.call_count == 0 and titles == []
+        res = await s.call_tool("create_tasks", args)
+    assert dry.structured_content["preview"][0]["subtasks"] == ["提交备案", "提交审核"]
+    d = res.structured_content
+    assert "subtasks" not in json.loads(task_post.calls[0].request.content)   # 子任务不混进任务请求体
+    assert titles == ["提交备案", "提交审核"]
+    assert d["failed"] == [] and d["created"][0]["displayKey"] == "PM-50" and d["created"][0]["subtasksCreated"] == 2
+
+
+@respx.mock
+async def test_create_tasks_subtask_failure_keeps_task_and_says_do_not_recreate():
+    mock_common()
+    respx.post(f"{BASE}/projects/PM/tasks").mock(return_value=ok(
+        {"id": 500, "seq": 50, "displayKey": "PM-50", "title": "上线", "type": "TASK", "status": "TODO"}))
+
+    def _sub(request):
+        title = json.loads(request.content)["title"]
+        if title == "坏":
+            return httpx.Response(400, json={"code": "VALIDATION", "message": "不合法"})
+        return httpx.Response(200, json={"id": 901, "taskId": 500, "title": title, "done": False})
+
+    respx.post(f"{BASE}/tasks/500/subtasks").mock(side_effect=_sub)
+    async with mcp_session(make_app()) as s:
+        res = await s.call_tool("create_tasks", {"project_key": "PM", "tasks": [
+            {"title": "上线", "subtasks": ["好一", "坏", "好二"]}, {"title": "下一个"}]})
+    d = res.structured_content
+    assert d["created"][0]["displayKey"] == "PM-50" and d["created"][0]["subtasksCreated"] == 1
+    assert [f["code"] for f in d["failed"]] == ["VALIDATION", "SKIPPED"]      # 后面的不再建，保住先后顺序
+    assert d["created"][1]["title"] == "上线" and len(d["created"]) == 2       # 普通错误不影响下一个任务
+    msg = d["failed"][0]["message"]
+    assert "PM-50" in msg and "坏" in msg and "不要重建任务" in msg and "create_subtask" in msg
+
+
+@respx.mock
+async def test_create_tasks_halts_after_auth_failure_on_subtask():
+    """令牌失效：剩下的子任务和任务都不再硬试，且逐条说明。"""
+    mock_common()
+    task_post = respx.post(f"{BASE}/projects/PM/tasks").mock(return_value=ok(
+        {"id": 500, "seq": 50, "displayKey": "PM-50", "title": "甲", "type": "TASK", "status": "TODO"}))
+    sub_post = respx.post(f"{BASE}/tasks/500/subtasks").mock(
+        return_value=httpx.Response(401, json={"code": "UNAUTHENTICATED", "message": "令牌失效"}))
+    async with mcp_session(make_app()) as s:
+        res = await s.call_tool("create_tasks", {"project_key": "PM", "tasks": [
+            {"title": "甲", "subtasks": ["一", "二"]}, {"title": "乙"}]})
+    d = res.structured_content
+    assert task_post.call_count == 1 and sub_post.call_count == 1
+    assert d["created"][0]["subtasksCreated"] == 0
+    assert [f["code"] for f in d["failed"]] == ["TOKEN_EXPIRED", "SKIPPED", "SKIPPED"]
+    assert "二" in d["failed"][1]["message"] and d["failed"][2]["title"] == "乙"
+
+
+@respx.mock
+async def test_create_tasks_rejects_blank_too_long_or_too_many_subtasks():
+    mock_common()
+    post = respx.post(f"{BASE}/projects/PM/tasks").mock(return_value=ok({"id": 1}))
+    async with mcp_session(make_app()) as s:
+        for bad in (["  "], ["长" * 201], [f"s{i}" for i in range(21)], ["测试", " 测试 "]):
+            res = await s.call_tool("create_tasks", {"project_key": "PM", "tasks": [{"title": "x", "subtasks": bad}]})
+            assert res.is_error is True, bad
+    assert post.call_count == 0
+
+
+@respx.mock
+async def test_update_subtask_only_exact_title_never_partial_or_empty():
+    mock_common()
+    respx.get(f"{BASE}/tasks/112/subtasks").mock(return_value=ok([
+        {"id": 901, "taskId": 112, "title": "部署后检查", "done": False},
+        {"id": 902, "taskId": 112, "title": " 写文档 ", "done": False},
+        {"id": 903, "taskId": 112, "title": "同名", "done": False},
+        {"id": 904, "taskId": 112, "title": "同名", "done": False}]))
+    patch = respx.patch(url__regex=rf"{BASE}/subtasks/\d+").mock(return_value=ok(
+        {"id": 902, "taskId": 112, "title": "写文档", "done": True}))
+    async with mcp_session(make_app()) as s:
+        for bad, code in (("部署", "NOT_FOUND"), ("", "NOT_FOUND"), ("同名", "AMBIGUOUS")):
+            res = await s.call_tool("update_subtask", {"task_key": "PM-12", "subtask_title": bad, "done": True})
+            assert res.is_error is True and code in _text(res), (bad, _text(res))
+        assert patch.call_count == 0
+        good = await s.call_tool("update_subtask", {"task_key": "PM-12", "subtask_title": "写文档", "done": True})
+    assert good.is_error is not True, _text(good)
+    assert str(patch.calls[0].request.url).endswith("/subtasks/902")
+
+
+@respx.mock
+async def test_update_subtask_does_not_write_when_member_lookup_fails():
+    mock_common()
+    respx.get(f"{BASE}/members").mock(return_value=httpx.Response(403, json={"code": "FORBIDDEN", "message": "x"}))
+    respx.get(f"{BASE}/tasks/112/subtasks").mock(return_value=ok([
+        {"id": 901, "taskId": 112, "title": "部署", "done": False}]))
+    patch = respx.patch(f"{BASE}/subtasks/901").mock(return_value=ok({"id": 901, "title": "上线", "done": False}))
+    async with mcp_session(make_app()) as s:
+        res = await s.call_tool("update_subtask", {"task_key": "PM-12", "subtask_title": "部署", "new_title": "上线"})
+    assert res.is_error is True and patch.call_count == 0
+
+
+@respx.mock
+async def test_update_subtask_marks_done_by_title():
+    mock_common()
+    respx.get(f"{BASE}/tasks/112/subtasks").mock(return_value=ok([
+        {"id": 901, "taskId": 112, "title": "提交备案", "done": False},
+        {"id": 902, "taskId": 112, "title": "提交审核", "done": False}]))
+    patch = respx.patch(f"{BASE}/subtasks/901").mock(return_value=ok(
+        {"id": 901, "taskId": 112, "title": "提交备案", "done": True, "doneBy": 7}))
+    async with mcp_session(make_app()) as s:
+        res = await s.call_tool("update_subtask", {"task_key": "PM-12", "subtask_title": "提交备案", "done": True})
+    assert res.is_error is not True, _text(res)
+    assert json.loads(patch.calls[0].request.content) == {"done": True}
+    sub = res.structured_content["subtask"]
+    assert sub["title"] == "提交备案" and sub["done"] is True and "id" not in sub
 
 
 @respx.mock

@@ -167,6 +167,68 @@ class SubtaskTest extends IntegrationTest {
         assertThat(row.get("subtaskDone")).isEqualTo(1);
     }
 
+    /** 「下一步」= 按 rank 排第一个没完成的子任务；没有子任务或全部完成时为 null。 */
+    @Test
+    void nextSubtask_firstUndoneByRank_inBacklogAndBoard() {
+        assertThat(backlogRow().get("nextSubtask")).isNull();
+
+        Map a = createSubtask("甲");
+        Map b = createSubtask("乙");
+        assertThat(backlogRow().get("nextSubtask")).isEqualTo("甲");
+
+        // 把乙拖到最前：按 rank 而不是创建顺序
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + b.get("id"),
+                Map.of("rank", Map.of("beforeId", a.get("id"))));
+        assertThat(backlogRow().get("nextSubtask")).isEqualTo("乙");
+
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + b.get("id"),
+                Map.of("done", true));
+        assertThat(backlogRow().get("nextSubtask")).isEqualTo("甲");
+
+        // 看板（TaskBrief）与待办（TaskView）同一口径
+        List<Map> sprints = fx.getList(fx.adminTokenA, base + "/projects/PM/sprints").getBody();
+        Object sprintId = sprints.stream().filter(x -> "ACTIVE".equals(x.get("status")))
+                .findFirst().orElseThrow().get("id");
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/tasks/" + taskId,
+                Map.of("sprintId", sprintId));
+        Map board = fx.exchange(fx.adminTokenA, HttpMethod.GET,
+                base + "/sprints/" + sprintId + "/board", null).getBody();
+        Map card = (Map) ((List) ((Map) board.get("columns")).get("TODO")).get(0);
+        assertThat(card.get("nextSubtask")).isEqualTo("甲");
+
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + a.get("id"),
+                Map.of("done", true));
+        board = fx.exchange(fx.adminTokenA, HttpMethod.GET,
+                base + "/sprints/" + sprintId + "/board", null).getBody();
+        card = (Map) ((List) ((Map) board.get("columns")).get("TODO")).get(0);
+        assertThat(card.get("nextSubtask")).isNull();
+        assertThat(card.get("subtaskDone")).isEqualTo(2);
+    }
+
+    /** 两次拖到同一空隙会得到相同 rank：清单和「下一步」都按 id 兜底，改名后也不变。 */
+    @Test
+    void sameRank_listAndNextSubtaskAgree() {
+        Map a = createSubtask("A");
+        Map b = createSubtask("B");
+        Map c = createSubtask("C");
+        Map d = createSubtask("D");
+        Map<String, Object> gap = Map.of("rank", Map.of("afterId", a.get("id"), "beforeId", b.get("id")));
+        for (Map s : List.of(d, c)) {
+            assertThat(fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + s.get("id"), gap)
+                    .getStatusCode().value()).isEqualTo(200);
+        }
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + a.get("id"), Map.of("done", true));
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/subtasks/" + c.get("id"), Map.of("title", "C2"));
+
+        assertThat(listSubtasks()).extracting(m -> m.get("title")).containsExactly("A", "C2", "D", "B");
+        assertThat(backlogRow().get("nextSubtask")).isEqualTo("C2");
+    }
+
+    private Map backlogRow() {
+        List<Map> backlog = fx.getList(fx.adminTokenA, base + "/projects/PM/backlog").getBody();
+        return backlog.stream().filter(m -> m.get("id").equals(taskId)).findFirst().orElseThrow();
+    }
+
     @Test
     void activities_andTaskUpdatedAt() {
         // 任务刚建时 updated_at == created_at

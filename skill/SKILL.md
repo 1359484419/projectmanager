@@ -31,7 +31,7 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 ## 可用工具
 
-共 15 个新工具 + 6 个旧名兼容（详见表后说明）。所有入参都是 snake_case、不接受未知字段（多给字段直接校验失败并提示）。
+共 16 个新工具 + 6 个旧名兼容（详见表后说明）。所有入参都是 snake_case、不接受未知字段（多给字段直接校验失败并提示）。
 
 | 工具 | 级别 | 用途与参数 |
 |---|---|---|
@@ -42,12 +42,13 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 | `search_tasks(q)` | 读 | 按关键词搜标题/描述，全租户，最多 20 条 |
 | `get_board(project_key?, sprint?)` | 读 | 某个迭代（`current` / `next` / 名称）所有人的任务按 TODO / IN_PROGRESS / COMPLETED / DONE 四列展示 |
 | `list_members()` | 读 | 租户成员（姓名、邮箱、角色）；指派负责人前先查 |
-| `create_tasks(project_key?, sprint?, tasks[], dry_run?)` | 写 L1 | 批量建任务 ≤20 条。`sprint`：`current` / `next` / `backlog`（缺省）/ 迭代名称；每条 `{type: STORY|BUG|TASK, title, description?, points?, epic_name?, assignee?, unassigned?}`，`assignee` 为姓名/邮箱/`me`，缺省指派给自己，`unassigned: true` 明确留空。**先 `dry_run: true` 拿预览**（负责人/长期计划/迭代已解析成名称），确认后再正式创建；返回 `created[]` + `failed[]` 逐条结果 |
+| `create_tasks(project_key?, sprint?, tasks[], dry_run?)` | 写 L1 | 批量建任务 ≤20 条。`sprint`：`current` / `next` / `backlog`（缺省）/ 迭代名称；每条 `{type: STORY|BUG|TASK, title, description?, points?, epic_name?, assignee?, unassigned?, subtasks?}`，`subtasks` 是子任务标题数组（≤20，按先后顺序，随任务一起建），`assignee` 为姓名/邮箱/`me`，缺省指派给自己，`unassigned: true` 明确留空。**先 `dry_run: true` 拿预览**（负责人/长期计划/迭代已解析成名称），确认后再正式创建；返回 `created[]`（带 `subtasksCreated`）+ `failed[]` 逐条结果；`failed[]` 写明「任务 XX-0 已创建」时，**不要重建任务**，先 `get_task` 核对，再从缺的第一条开始，按原顺序用 `create_subtask` 补上 |
 | `add_comment(task_key, body)` | 写 L1 | 给任务加评论 |
 | `create_subtask(task_key, title)` | 写 L1 | 给任务加子任务 |
 | `update_task_status(task_key, status)` | 写 L2 | 推进状态：TODO / IN_PROGRESS / COMPLETED / DONE（允许回退） |
 | `update_task(task_key, title?, description?, points?, assignee?, clear_assignee?, epic_name?, clear_epic?)` | 写 L2 | 改标题/描述/天数/负责人/长期计划；`clear_*: true` 表示清空 |
 | `move_task_to_sprint(task_key, sprint)` | 写 L2 | 移入迭代（`current` / `next` / 名称）或移回待办（`backlog`） |
+| `update_subtask(task_key, subtask_title, done?, new_title?)` | 写 L2 | 勾选/取消完成（`done`）或改名（`new_title`）；`subtask_title` 必须和 `get_task` 返回的标题**完全一致**，不确定就先查 |
 | `close_sprint(project_key?, sprint?, unfinished?, target_sprint?, confirm)` | 写 L3 | 关闭迭代（不可逆）；项目开着自动轮转时会立即开始下一个迭代。`unfinished`（未完成含待验收）：`next`（缺省，移到下一个迭代）、`backlog`（移回待办）或 `move`（移到 `target_sprint`，`next` 或名称）。**`confirm: true` 必填** |
 | `start_sprint(project_key?, sprint, confirm)` | 写 L3 | 把已计划的迭代设为进行中（同一项目同时只能有一个）。**`confirm: true` 必填** |
 | `list_sprints(projectKey?)` | 读（旧名） | 项目的迭代与状态、起止日期。新代码请改用 `get_project_overview` |
@@ -68,10 +69,19 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 - **`autoRotate: false` 的项目**：不自动排期、关闭或开始迭代，要在网页「所有迭代」页创建，并手动开始。关闭时如果没有已计划的迭代，未完成的任务会退回待办。
 - **权限**：只有管理员能开始或关闭迭代，普通成员调用会得到 `FORBIDDEN`。
 
+## 怎么拆任务（让人一眼看明白）
+
+- **一件事一个任务，步骤放进子任务。** 同一个目标、做完要一起交付的，只建一个任务，不要把步骤拆成多个任务。
+- **先找已有任务**：建之前用 `search_tasks` / `list_my_work` 查一遍，能接着做的就用 `create_subtask` 加进去，不要新建。
+- **标题说清要达成什么**，用看板上每个人都能看懂的话，不写分支名、内部代号。背景写进描述，一两句话就够。
+- **子任务按先后顺序排**，一般 2～7 个。列表和看板会把第一个没完成的显示成「下一步」，所以每条都要写成能直接动手的动作。
+- **什么时候要单独建任务**：负责人不同、要放进不同迭代，或者要单独验收。只有一步的事不用子任务。
+- 做完一步就用 `update_subtask(done: true)` 打勾；全部做完再改任务状态，子任务打完勾不会自动改任务状态。
+
 ## 安全规则（必须遵守）
 
 - **L3 工具（`close_sprint` / `start_sprint`）不可逆：必须先向用户展示影响并获得明确确认，之后才传 `confirm: true`。** 展示内容至少包括：项目、迭代名称与起止日期、关闭时未完成任务（含待验收）的数量与去向（缺省移到下一个迭代，写出名称；也可回待办或移到指定迭代）；自动轮转项目还要说明下一个迭代会立即开始，提前关闭会让它变长。不带 `confirm` 或为 false 会得到 `CONFIRM_REQUIRED`，这是设计如此，不要为了让调用通过而自行填 true。
-- **`create_tasks` 先 `dry_run: true` 展示预览再执行**：把预览里的标题 / 类型 / 天数 / 负责人 / 长期计划 / 目标迭代列成表格给用户看，`failed[]` 里的项先纠正（NOT_FOUND / AMBIGUOUS），用户确认后再去掉 `dry_run` 正式创建，并把返回的展示号回显。未确认不得创建。
+- **`create_tasks` 先 `dry_run: true` 展示预览再执行**：把预览里的标题 / 子任务 / 类型 / 天数 / 负责人 / 长期计划 / 目标迭代列成表格给用户看，`failed[]` 里的项先纠正（NOT_FOUND / AMBIGUOUS），用户确认后再去掉 `dry_run` 正式创建，并把返回的展示号回显。未确认不得创建。
 - 单次 `create_tasks` 不超过 20 条；更多请分批并逐批确认。
 - L2 修改（状态 / 字段 / 移动迭代）幂等可回退，用户指令明确时直接执行并回显结果；含糊时（"完成"是 COMPLETED 还是 DONE？"上个迭代"是哪个？）先问一句。
 - 不确定项目 key、迭代名、负责人时先用 `list_projects` / `get_project_overview` / `list_members` 查并向用户确认，不要猜；`AMBIGUOUS` 返回的 `candidates` 让用户选，不要自动挑第一个。
@@ -93,11 +103,11 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 用户说「把我今天做的这些事整理成任务挂到当前迭代」：
 
-1. 把口述内容整理成任务草稿：每条 `type`（STORY / BUG / TASK，没说就 TASK）、`title`（动宾短语一句话）、可选 `description` / `points`。
+1. 按「怎么拆任务」归类，整理成草稿：每条 `type`（STORY / BUG / TASK，没说就 TASK）、`title`（一句话说清要达成什么）、可选 `subtasks` / `description` / `points`；能接着已有任务做的，列成「加进 XX-0 的子任务」。
 2. 需要挂长期计划或指派他人时，先 `get_project_overview` / `list_members` 核对名称。
 3. `create_tasks(dry_run: true, sprint: "current", tasks: [...])` 拿预览，**表格展示并请求确认**（含目标迭代名）。
 4. 确认后去掉 `dry_run` 正式创建；把 `created[]` 的展示号（如 `XX-0`）回显，`failed[]` 逐条说明原因。
-5. 用户说「这些已经做完了」时，逐条 `update_task_status(task_key, "COMPLETED")`（验收过/上线了用 `DONE`）。
+5. 用户说「这些已经做完了」时，先用 `get_task` 看有没有子任务：把用户确认做完的逐条 `update_subtask(done: true)` 打勾，再 `update_task_status(task_key, "COMPLETED")`（验收过/上线了用 `DONE`）。不确定子任务是否都做完，先问用户，不要默认全部打勾。
 
 ### 2. 日报
 
@@ -178,7 +188,7 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 | "把这些事整理成任务挂到当前迭代" | 整理 → `create_tasks(dry_run)` 展示确认 → `create_tasks(sprint: "current")` |
 | "放到下个迭代" | 同上，`sprint: "next"`（自动轮转的项目已经排好，不用先建） |
 | "先放待办" | 同上，`sprint: "backlog"` |
-| "XX-0 做完了" | `update_task_status("XX-0", "COMPLETED")`；"验收过了 / 上线了" 用 `DONE`；"开始做了" 用 `IN_PROGRESS` |
+| "XX-0 做完了" | 有子任务时先 `get_task`，把确认做完的用 `update_subtask` 打勾（不确定就问），再 `update_task_status("XX-0", "COMPLETED")`；"验收过了 / 上线了" 用 `DONE`；"开始做了" 用 `IN_PROGRESS` |
 | "XX-0 改成 2 天 / 指给张三 / 挂到登录改造" | `update_task("XX-0", points: 2)` / `assignee: "张三"` / `epic_name: "登录改造"` |
 | "XX-0 挪到下个迭代 / 挪回待办" | `move_task_to_sprint("XX-0", "next" / "backlog")` |
 | "给 XX-0 记一句：接口已联调" | `add_comment("XX-0", "接口已联调")` |

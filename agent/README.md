@@ -72,8 +72,8 @@ Java `/mcp` 只做 PAT 校验、注入 `Authorization`/`X-PM-Tenant`/`X-PM-User`
 
 - 生命周期独立：`lifespan` 先启动 MCP 会话管理器，再初始化 LLM / checkpointer / 审计；后者失败只记日志，助手路由回 503 `ASSISTANT_UNAVAILABLE`，
   `/health` 分开报告 `{"llm": ..., "mcp": ...}`。
-- 工具 18 个（`app/mcp/tools.py::mcp_profile`）：读 7（`list_projects / get_project_overview / list_my_work / get_task / search_tasks / get_board / list_members`，readOnlyHint）；
-  L1 3（`create_tasks`(批量 ≤20，`dry_run` 预览，返回 `created[]+failed[]`)`/ add_comment / create_subtask`）；L2 3（`update_task_status / update_task / move_task_to_sprint`，idempotentHint）；
+- 工具 19 个（`app/mcp/tools.py::mcp_profile`）：读 7（`list_projects / get_project_overview / list_my_work / get_task / search_tasks / get_board / list_members`，readOnlyHint）；
+  L1 3（`create_tasks`(批量 ≤20，`dry_run` 预览，任务项可带 `subtasks`，返回 `created[]+failed[]`)`/ add_comment / create_subtask`）；L2 4（`update_task_status / update_task / move_task_to_sprint / update_subtask`，idempotentHint）；
   L3 2（`close_sprint / start_sprint`：destructiveHint + `confirm:true` 必填 + 描述要求先向用户展示影响）；旧 Java 名别名 3（`list_sprints / list_epics / list_my_tasks(projectKey, sprint current|previous)`），
   `create_tasks` 的 `projectKey/target`、`update_task_status` 的 `taskSeq` 以参数别名接受。每个工具有 title / 中文 description / outputSchema，
   入参 schema 全部 `additionalProperties:false` 且不含内部 id；tools/list 入参 schema 合计约 6.7K 字符。

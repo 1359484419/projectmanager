@@ -24,13 +24,16 @@ from app.tools import catalog
 from app.tools._client import PmApiError, client
 from app.tools._params import SHANGHAI, SprintRefField, StrictModel, TaskKeyField, validate_date, validate_points
 from app.tools._resolve import (Ambiguous, NotFound, next_planned, resolve_epic, resolve_member, resolve_project_key,
-                                resolve_sprint, task_project_key)
+                                resolve_sprint, resolve_subtask, resolve_task, task_project_key)
 from app.tools._wire import NameIndex, load_name_index, strip_internal, subtask_to_wire, task_to_wire
 from app.tools.sprints import CloseSprintParams, ListSprintsParams, SprintNameParams
+from app.tools.subtasks import UpdateSubtaskParams, patch_subtask
 from app.tools.tasks import Status, UpdateTaskParams
 
 DESC_MAX = 200          # list_my_work 描述摘要长度
 BATCH_MAX = 20          # create_tasks 单次上限
+SUBTASK_MAX = 20        # 每个任务随建的子任务上限
+SUBTASK_TITLE_MAX = 200  # 与后端 FieldLimits.SUBTASK_TITLE 一致
 
 # ---------- annotations ----------
 
@@ -137,8 +140,20 @@ class TaskItem(StrictModel):
     epicId: SkipJsonSchema[int | None] = None
     assignee: str | None = Field(default=None, description="负责人姓名/邮箱/me；缺省指派给自己")
     unassigned: bool = Field(default=False, description="true=明确不指派")
+    subtasks: list[str] = Field(default_factory=list, max_length=SUBTASK_MAX,
+                                description="子任务标题，按先后顺序；同一件事的各个步骤放这里，不要拆成多个任务")
 
     _p = field_validator("points")(classmethod(lambda cls, v: validate_points(v)))
+
+    @field_validator("subtasks")
+    @classmethod
+    def _subtask_titles(cls, v: list[str]) -> list[str]:
+        titles = [s.strip() for s in v]
+        if any(not s or len(s) > SUBTASK_TITLE_MAX for s in titles):
+            raise ValueError(f"子任务标题不能为空，且不超过 {SUBTASK_TITLE_MAX} 字")
+        if len({s.lower() for s in titles}) != len(titles):
+            raise ValueError("同一个任务的子任务不能重名，请写得更具体，例如「前端测试」和「后端测试」")
+        return titles
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -348,6 +363,31 @@ async def list_members(p: BaseModel) -> dict:
 _SPRINT_ALIAS = {"current_sprint": "current", "next_sprint": "next"}
 
 
+async def _create_subtasks(task: dict, index: int, titles: list[str]) -> tuple[int, list[dict], bool]:
+    """给刚建好的任务按顺序加子任务。返回 (成功数, 失败项, 是否停止整批)。
+    一条失败就不再建这个任务后面的子任务：继续建会打乱先后顺序，「下一步」也会错。
+    任务本身已经存在：失败说明里必须写明展示号和「不要重建任务」，否则调用方重试会建出重复任务。"""
+    key = task.get("displayKey")
+    count = 0
+    failed: list[dict] = []
+    stopped = halted = False
+    for title in titles:
+        code, reason = "SKIPPED", "前一条失败后未执行"
+        if not stopped:
+            try:
+                await client().post(f"/tasks/{task['id']}/subtasks", json={"title": title})
+                count += 1
+                continue
+            except PmApiError as exc:
+                code, reason = exc.code, exc.message
+                stopped = True
+                halted = exc.status in (0, 401)
+        failed.append({"index": index, "title": task.get("title"), "code": code,
+                       "message": f"任务 {key} 已创建，子任务「{title}」没有建成：{reason}。"
+                                  "不要重建任务，先用 get_task 核对，再从缺的第一条开始，按原顺序用 create_subtask 补上"})
+    return count, failed, halted
+
+
 async def create_tasks(p: CreateTasksParams) -> dict:
     key = await resolve_project_key(p.project_key)
     sprint = await resolve_sprint(_SPRINT_ALIAS.get(p.sprint.strip().lower(), p.sprint), key)
@@ -390,8 +430,11 @@ async def create_tasks(p: CreateTasksParams) -> dict:
             failed.append({"index": i, "title": item.title, "code": "AMBIGUOUS", "message": exc.message,
                            "candidates": exc.candidates})
             continue
-        preview.append({"index": i, "title": item.title, "type": item.type, "points": item.points,
-                        "assigneeName": assignee_name, "epicName": epic_name, "description": item.description})
+        row = {"index": i, "title": item.title, "type": item.type, "points": item.points,
+               "assigneeName": assignee_name, "epicName": epic_name, "description": item.description}
+        if item.subtasks:
+            row["subtasks"] = item.subtasks
+        preview.append(row)
         bodies.append((i, body))
     out = {"dryRun": p.dry_run, "projectKey": key, "sprintName": sprint.get("name"), "preview": preview,
            "created": [], "failed": failed}
@@ -409,8 +452,12 @@ async def create_tasks(p: CreateTasksParams) -> dict:
             failed.append({"index": i, "title": body["title"], "code": exc.code, "message": exc.message})
             halted = exc.status in (0, 401)
             continue
-        created.append({"index": i, "displayKey": view.get("displayKey"), "title": view.get("title"),
-                        "type": view.get("type"), "status": view.get("status")})
+        row = {"index": i, "displayKey": view.get("displayKey"), "title": view.get("title"),
+               "type": view.get("type"), "status": view.get("status")}
+        created.append(row)
+        if subtasks := p.tasks[i].subtasks:
+            row["subtasksCreated"], sub_failed, halted = await _create_subtasks(view, i, subtasks)
+            failed += sub_failed
     out["created"] = created
     out["failed"] = sorted(failed, key=lambda f: f["index"])
     return out
@@ -441,6 +488,14 @@ async def add_comment(p: BaseModel) -> dict:
 async def create_subtask(p: BaseModel) -> dict:
     # 新建子任务的 assigneeId/doneBy 必为 null，用空索引即可（不产生额外 GET）
     return {"subtask": subtask_to_wire(await _call_reg("create_subtask", p) or {}, NameIndex())}
+
+
+async def update_subtask(p: UpdateSubtaskParams) -> dict:
+    task = await resolve_task(p.task_key)
+    sub = await resolve_subtask(task, p.subtask_title, exact_only=True)
+    # 姓名索引在修改前取：取不到就不写，避免已经改成功却返回失败
+    idx = await load_name_index(task_project_key(task), with_epics=False, with_sprints=False)
+    return {"subtask": subtask_to_wire(await patch_subtask(sub, p) or {}, idx)}
 
 
 def _require_confirm(p: Any) -> None:
@@ -502,7 +557,7 @@ def _reg_params(name: str) -> type[BaseModel]:
 
 
 def mcp_profile() -> list[McpToolDef]:
-    """精选工具（读 7 / L1 3 / L2 3 / L3 2）+ 旧名别名 3；顺序即 tools/list 顺序。"""
+    """精选工具（读 7 / L1 3 / L2 4 / L3 2）+ 旧名别名 3；顺序即 tools/list 顺序。"""
     return [
         # ---- 读 ----
         McpToolDef("list_projects", "项目列表", "列出当前租户的所有项目（key 与名称）。其它工具的 project_key 从这里取。",
@@ -534,13 +589,15 @@ def mcp_profile() -> list[McpToolDef]:
                    _reg_params("list_members"), list_members, READ, obj("成员", members=arr(MEMBER_OBJ))),
         # ---- L1 ----
         McpToolDef("create_tasks", "批量创建任务",
-                   f"批量创建任务（≤{BATCH_MAX} 条），可挂迭代、长期计划、负责人（缺省自己）。先 dry_run=true 拿到预览"
+                   f"批量创建任务（≤{BATCH_MAX} 条），可挂迭代、长期计划、负责人（缺省自己）。一件事建一个任务，"
+                   "它的步骤放进 subtasks，不要把步骤拆成多个任务。先 dry_run=true 拿到预览"
                    "向用户展示清单并确认，再正式创建；逐条返回 created/failed。",
                    CreateTasksParams, create_tasks, CREATE,
                    {**obj("创建结果", dryRun=BOOL, projectKey=STR, sprintName=STR,
                           preview=arr(obj("预览项", index=INT, title=STR, type=STR, points=NNUM, assigneeName=NSTR,
-                                          epicName=NSTR, description=NSTR)),
-                          created=arr(obj("已创建", index=INT, displayKey=NSTR, title=NSTR, type=NSTR, status=NSTR)),
+                                          epicName=NSTR, description=NSTR, subtasks=arr(STR))),
+                          created=arr(obj("已创建", index=INT, displayKey=NSTR, title=NSTR, type=NSTR, status=NSTR,
+                                          subtasksCreated=INT)),
                           failed=arr(FAILED_OBJ)),
                     "required": ["dryRun", "created", "failed"]}),
         McpToolDef("add_comment", "添加评论", "给任务添加一条评论。", _reg_params("add_comment"), add_comment, CREATE,
@@ -555,6 +612,8 @@ def mcp_profile() -> list[McpToolDef]:
                    McpUpdateTaskParams, update_task, UPDATE, TASK_RESULT),
         McpToolDef("move_task_to_sprint", "移动任务", "把任务移入某个迭代，或移回待办（sprint=backlog）。",
                    McpMoveTaskParams, move_task_to_sprint, UPDATE, TASK_RESULT),
+        McpToolDef("update_subtask", "修改子任务", "勾选/取消完成子任务（done）或改名（new_title）。subtask_title 必须和 get_task 返回的标题完全一致，不确定就先查。",
+                   UpdateSubtaskParams, update_subtask, UPDATE, obj("子任务", subtask=SUBTASK_OBJ)),
         # ---- L3 ----
         McpToolDef("close_sprint", "关闭迭代",
                    "关闭迭代（不可逆）：未完成任务（含待验收）缺省移到下一个迭代，也可移回待办或移到目标迭代；"

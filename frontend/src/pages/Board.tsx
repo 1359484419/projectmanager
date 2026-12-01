@@ -25,6 +25,7 @@ import TaskDrawer from '../components/TaskDrawer'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { STATUS_VAR, btnPrimary, statusLabel, useToast } from '../components/ui'
+import { useOpenSteps, type OpenSteps } from '../state/openSteps'
 import { taskMatchesFilter, useAssigneeFilter } from '../state/assigneeFilter'
 import { resolveProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { useT } from '../i18n'
@@ -48,23 +49,27 @@ function DraggableCard({
   task,
   projectKey,
   unassignedTag,
+  steps,
   onOpen,
 }: {
   task: TaskBrief
   projectKey?: string
   unassignedTag?: boolean
+  steps: OpenSteps
   onOpen: (task: TaskBrief) => void
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: task.id,
     data: { task },
   })
+  const stepsOpen = steps.isOpen(task.id)
   return (
     <div
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      style={{ opacity: isDragging ? 0.35 : 1, touchAction: 'none', cursor: 'grab' }}
+      // 展开后允许上下滑动（清单里不能拖拽，否则手指按在清单上没有反应）；横向仍可拖拽
+      style={{ opacity: isDragging ? 0.35 : 1, touchAction: stepsOpen ? 'pan-y' : 'none', cursor: 'grab' }}
     >
       {/* PointerSensor distance=4：原地点击不会触发拖拽，click 正常冒泡开抽屉 */}
       <TaskCard
@@ -72,6 +77,8 @@ function DraggableCard({
         projectKey={projectKey}
         showStatus={false}
         unassignedTag={unassignedTag}
+        stepsOpen={stepsOpen}
+        onToggleSteps={() => steps.toggle(task.id)}
         onClick={onOpen}
       />
     </div>
@@ -193,6 +200,7 @@ function Column({
   tasks,
   projectKey,
   unassignedTag,
+  steps,
   onOpen,
   onCreate,
 }: {
@@ -202,6 +210,7 @@ function Column({
   tasks: TaskBrief[]
   projectKey?: string
   unassignedTag?: boolean
+  steps: OpenSteps
   onOpen: (task: TaskBrief) => void
   /** 传入时在列头下显示「新建任务」（新任务都从待办开始，只有待办列有） */
   onCreate?: () => void
@@ -291,6 +300,7 @@ function Column({
             task={task}
             projectKey={projectKey}
             unassignedTag={unassignedTag}
+            steps={steps}
             onOpen={onOpen}
           />
         ))}
@@ -491,6 +501,7 @@ export default function Board() {
   const [activeTask, setActiveTask] = useState<TaskBrief | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const [creating, setCreating] = useState(false)
+  const steps = useOpenSteps()
   const isMobile = useIsMobile()
   const [mobileStatus, setMobileStatus] = useState<TaskStatus>('TODO')
   const sensors = useSensors(
@@ -622,6 +633,7 @@ export default function Board() {
                 tasks={filteredColumns[col.status] ?? []}
                 projectKey={projectKey}
                 unassignedTag={assigneeFilter === 'me'}
+                steps={steps}
                 onOpen={setDrawerTask}
                 onCreate={col.status === 'TODO' ? () => setCreating(true) : undefined}
               />
@@ -633,6 +645,7 @@ export default function Board() {
                 task={activeTask}
                 projectKey={projectKey}
                 showStatus={false}
+                stepsOpen={steps.isOpen(activeTask.id)}
                 style={{ boxShadow: 'var(--shadow)', transform: 'rotate(2deg)' }}
               />
             ) : null}

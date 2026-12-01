@@ -58,7 +58,7 @@ public class TaskService {
                            Instant createdAt, Instant updatedAt, Instant statusChangedAt,
                            Instant doneAt, Long createdBy,
                            Instant remindAt, boolean reminderDismissed,
-                           Integer subtaskDone, Integer subtaskTotal) {
+                           Integer subtaskDone, Integer subtaskTotal, String nextSubtask) {
         public static TaskView from(Task t, String projectKey) {
             return from(t, projectKey, null);
         }
@@ -72,7 +72,8 @@ public class TaskService {
                     t.getStatusChangedAt(), t.getDoneAt(),
                     t.getCreatedBy(), t.getRemindAt(), t.isReminderDismissed(),
                     count == null ? null : (int) count.getDone(),
-                    count == null ? null : (int) count.getTotal());
+                    count == null ? null : (int) count.getTotal(),
+                    count == null ? null : count.getNextTitle());
         }
     }
 

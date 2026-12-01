@@ -71,6 +71,8 @@ export interface Task {
   /** 子任务进度角标（backlog/records 列表装配；单任务响应缺省） */
   subtaskDone?: number | null
   subtaskTotal?: number | null
+  /** 下一步：按顺序第一个没完成的子任务标题（没有子任务或全部完成为 null） */
+  nextSubtask?: string | null
 }
 
 /** 列表/看板/分组场景的精简任务（dashboard groups、roadmap tasks、withTasks 等） */
@@ -88,6 +90,8 @@ export interface TaskBrief {
   /** 子任务进度角标（列表装配；无子任务时为 0，未装配的响应缺省/null） */
   subtaskDone?: number | null
   subtaskTotal?: number | null
+  /** 下一步：按顺序第一个没完成的子任务标题（没有子任务或全部完成为 null） */
+  nextSubtask?: string | null
 }
 
 /** 全租户关键词搜索命中（GET /api/t/{slug}/tasks/search?q=） */

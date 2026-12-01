@@ -1,11 +1,15 @@
 // 任务卡（全站复用原子）：看板卡片（variant="card"）与紧凑列表行（variant="row"）两种形态
 // 视觉真源：docs/design/mock/markup.html 中 dc-import TaskCard 的两处 hint（100px 卡 / 38px 行）+ frontend-design-brief §3
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useParams } from 'react-router-dom'
 import type { TaskBrief } from '../api/types'
 import StatusBadge from './StatusBadge'
 import TypeIcon from './TypeIcon'
 import { Icon } from './icons'
+import SubtaskChecklist from './SubtaskChecklist'
+import { stopCardEvents } from '../utils/cardEvents'
 import { fmtPoints } from '../utils/points'
+import { cardSummary } from '../utils/subtasks'
 import { useT } from '../i18n'
 
 /** 成员头像色板（与设计稿成员色一致），按名字哈希取色保证稳定 */
@@ -65,14 +69,36 @@ function PointsChip({ points }: { points: number | null }) {
   )
 }
 
-/** 子任务进度角标：仅在有子任务时显示（total > 0；未装配的响应不显示） */
-function SubtaskChip({ done, total }: { done?: number | null; total?: number | null }) {
+/** 子任务进度：仅在有子任务时显示（total > 0）；点击展开 / 收起步骤清单，不打开详情 */
+function SubtaskToggle({
+  done,
+  total,
+  open,
+  onToggle,
+}: {
+  done?: number | null
+  total?: number | null
+  open: boolean
+  onToggle: () => void
+}) {
   const t = useT()
   if (!total) return null
+  const label = `${t.subtaskProgress(done ?? 0, total)} · ${open ? t.subtaskFold : t.subtaskExpand}`
   return (
-    <span
-      title={t.subtaskProgress(done ?? 0, total)}
+    <button
+      type="button"
+      {...stopCardEvents}
+      onClick={(e) => {
+        e.stopPropagation()
+        onToggle()
+      }}
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+      className="hover-accent"
       style={{
+        border: '1px solid transparent',
+        cursor: 'pointer',
         fontSize: 10.5,
         fontFamily: 'var(--font-mono)',
         color: done === total ? 'var(--ok, #3f9d6b)' : 'var(--dim)',
@@ -88,7 +114,12 @@ function SubtaskChip({ done, total }: { done?: number | null; total?: number | n
     >
       <Icon name="check" size={9} />
       {done ?? 0}/{total}
-    </span>
+      <Icon
+        name="chevron"
+        size={10}
+        style={{ display: 'flex', transform: open ? 'rotate(180deg)' : 'none' }}
+      />
+    </button>
   )
 }
 
@@ -107,6 +138,11 @@ export interface TaskCardProps {
   epic?: { name: string; color?: string | null } | null
   /** 「只看我的」视图下未指派任务的淡标记（避免被误认为自己的任务） */
   unassignedTag?: boolean
+  /** 子任务展开状态由外部管理（拖拽页面用，见 state/openSteps）；不传则卡片自己管理 */
+  stepsOpen?: boolean
+  onToggleSteps?: () => void
+  /** 列表行末尾的操作按钮（仅 row 形态）；点击不会打开详情 */
+  trailing?: ReactNode
   style?: CSSProperties
 }
 
@@ -129,6 +165,9 @@ export default function TaskCard({
   flagged = false,
   epic,
   unassignedTag = false,
+  stepsOpen: stepsOpenProp,
+  onToggleSteps,
+  trailing,
   style,
 }: TaskCardProps) {
   const t = useT()
@@ -137,21 +176,42 @@ export default function TaskCard({
   const clickable = !!onClick
   const handleClick = onClick ? () => onClick(task) : undefined
 
-  const desc = task.description?.trim() || null
+  const { slug = '' } = useParams<{ slug: string }>()
+  const [ownOpen, setOwnOpen] = useState(false)
+  const stepsOpen = stepsOpenProp ?? ownOpen
+  const summary = cardSummary(task)
+  const summaryText =
+    summary == null
+      ? null
+      : summary.kind === 'next'
+        ? t.subtaskNext(summary.text)
+        : summary.kind === 'allDone'
+          ? t.subtaskAllDone
+          : summary.text
+  const showSteps = stepsOpen && !!slug && !!task.subtaskTotal
+  const toggle = (
+    <SubtaskToggle
+      done={task.subtaskDone}
+      total={task.subtaskTotal}
+      open={showSteps}
+      onToggle={onToggleSteps ?? (() => setOwnOpen((v) => !v))}
+    />
+  )
 
   if (variant === 'row') {
-    // 紧凑列表行：类型图标 · 编号 · 标题(+描述摘要第二行) · [状态] · points · 头像
+    // 紧凑列表行：类型图标 · 编号 · 标题(+第二行：下一步或描述) · [状态] · points · 子任务进度 · 头像；展开时下方是步骤清单
     return (
+      <>
       <div
         onClick={handleClick}
         role={clickable ? 'button' : undefined}
-        className="task-row"
+        className="task-row task-row-main"
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 10,
           minHeight: 38,
-          padding: desc ? '6px 9px' : '0 9px',
+          padding: summaryText ? '6px 9px' : '0 9px',
           borderRadius: 7,
           cursor: clickable ? 'pointer' : 'default',
           minWidth: 0,
@@ -171,7 +231,7 @@ export default function TaskCard({
         >
           {displayId}
         </span>
-        <span style={{ flex: 1, minWidth: 0 }}>
+        <span className="task-row-title" style={{ flex: 1, minWidth: 0 }}>
           <span
             style={{
               display: 'block',
@@ -184,9 +244,10 @@ export default function TaskCard({
           >
             {task.title}
           </span>
-          {desc && (
+          {summaryText && (
             <span
-              title={desc}
+              className="task-row-summary"
+              title={summaryText}
               style={{
                 display: 'block',
                 fontSize: 11.5,
@@ -197,7 +258,7 @@ export default function TaskCard({
                 marginTop: 2,
               }}
             >
-              {desc}
+              {summaryText}
             </span>
           )}
         </span>
@@ -208,7 +269,7 @@ export default function TaskCard({
         )}
         {showStatus && <StatusBadge status={task.status} />}
         <PointsChip points={task.points} />
-        <SubtaskChip done={task.subtaskDone} total={task.subtaskTotal} />
+        {toggle}
         {showUnassigned && <UnassignedTag />}
         <Avatar name={task.assigneeName} size={20} />
         {task.assigneeName && (
@@ -226,7 +287,18 @@ export default function TaskCard({
             {task.assigneeName}
           </span>
         )}
+        {trailing && (
+          <span {...stopCardEvents} style={{ display: 'flex', flex: 'none' }}>
+            {trailing}
+          </span>
+        )}
       </div>
+      {showSteps && (
+        <div style={{ padding: '0 9px 8px 33px' }}>
+          <SubtaskChecklist slug={slug} taskId={task.id} />
+        </div>
+      )}
+      </>
     )
   }
 
@@ -263,7 +335,7 @@ export default function TaskCard({
         <span style={{ flex: 1 }} />
         {showStatus && <StatusBadge status={task.status} />}
         <PointsChip points={task.points} />
-        <SubtaskChip done={task.subtaskDone} total={task.subtaskTotal} />
+        {toggle}
       </div>
       <div
         style={{
@@ -280,7 +352,7 @@ export default function TaskCard({
       >
         {task.title}
       </div>
-      {desc && (
+      {summaryText && (
         <div
           style={{
             fontSize: 11.5,
@@ -288,15 +360,16 @@ export default function TaskCard({
             color: 'var(--dim)',
             wordBreak: 'break-word',
             display: '-webkit-box',
-            WebkitLineClamp: 3,
+            WebkitLineClamp: 2,
             WebkitBoxOrient: 'vertical',
             overflow: 'hidden',
             marginTop: -2,
           }}
         >
-          {desc}
+          {summaryText}
         </div>
       )}
+      {showSteps && <SubtaskChecklist slug={slug} taskId={task.id} />}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 20 }}>
         {epic && (
           <span

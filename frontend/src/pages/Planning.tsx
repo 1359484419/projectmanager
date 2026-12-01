@@ -33,6 +33,7 @@ import { SelectWrap, btnPrimary, btnSecondary, cardStyle, pageTitleStyle, selSty
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { fmtPoints } from '../utils/points'
 import { bizToday, planWindow } from '../utils/sprints'
+import { useOpenSteps, type OpenSteps } from '../state/openSteps'
 import { useT } from '../i18n'
 
 const BACKLOG_ZONE = 'backlog'
@@ -48,6 +49,10 @@ function toBrief(t: Task): TaskBrief {
     points: t.points,
     assigneeId: t.assigneeId,
     assigneeName: t.assigneeName,
+    // 不带 description：待办接口返回全文，左侧简表只看标题和「下一步」
+    subtaskDone: t.subtaskDone,
+    subtaskTotal: t.subtaskTotal,
+    nextSubtask: t.nextSubtask,
   }
 }
 
@@ -94,24 +99,36 @@ function RowSkeletons({ count = 5 }: { count?: number }) {
 function DraggableTask({
   task,
   projectKey,
+  steps,
   onOpen,
 }: {
   task: TaskBrief
   projectKey?: string
+  steps: OpenSteps
   onOpen: (task: TaskBrief) => void
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `task-${task.id}`,
     data: { taskId: task.id },
   })
+  const stepsOpen = steps.isOpen(task.id)
   return (
     <div
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      style={{ opacity: isDragging ? 0.4 : 1, cursor: 'grab', touchAction: 'none' }}
+      // 展开后允许上下滑动（清单里不能拖拽，否则手指按在清单上没有反应）；横向仍可拖拽
+      style={{ opacity: isDragging ? 0.4 : 1, cursor: 'grab', touchAction: stepsOpen ? 'pan-y' : 'none' }}
     >
-      <TaskCard task={task} projectKey={projectKey} variant="row" showStatus={false} onClick={onOpen} />
+      <TaskCard
+        task={task}
+        projectKey={projectKey}
+        variant="row"
+        showStatus={false}
+        stepsOpen={stepsOpen}
+        onToggleSteps={() => steps.toggle(task.id)}
+        onClick={onOpen}
+      />
     </div>
   )
 }
@@ -233,43 +250,41 @@ function SprintSection({
             <div style={emptyHintStyle}>{t.dragFromBacklog}</div>
           ) : (
             sprint.tasks.map((task) => (
-              <div key={task.id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <TaskCard
-                    task={task}
-                    projectKey={projectKey}
-                    variant="row"
-                    showStatus={false}
-                    onClick={onOpenTask}
-                  />
-                </div>
-                <button
-                  className="hover-accent"
-                  title={t.moveBackBacklog}
-                  aria-label={t.moveBackBacklogAria(`${projectKey}-${task.seq}`)}
-                  onClick={() => onMoveToBacklog(task.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    height: 26,
-                    marginRight: 8,
-                    padding: '0 9px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border)',
-                    background: 'transparent',
-                    color: 'var(--dim)',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    flex: 'none',
-                    transition: '.1s',
-                  }}
-                >
-                  <Icon name="arrowRight" size={12} style={{ transform: 'rotate(180deg)', display: 'flex' }} />
-                  {t.moveBack}
-                </button>
-              </div>
+              <TaskCard
+                key={task.id}
+                task={task}
+                projectKey={projectKey}
+                variant="row"
+                showStatus={false}
+                onClick={onOpenTask}
+                trailing={
+                  <button
+                    className="hover-accent"
+                    title={t.moveBackBacklog}
+                    aria-label={t.moveBackBacklogAria(`${projectKey}-${task.seq}`)}
+                    onClick={() => onMoveToBacklog(task.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      height: 26,
+                      padding: '0 9px',
+                      borderRadius: 6,
+                      border: '1px solid var(--border)',
+                      background: 'transparent',
+                      color: 'var(--dim)',
+                      fontSize: 11.5,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      flex: 'none',
+                      transition: '.1s',
+                    }}
+                  >
+                    <Icon name="arrowRight" size={12} style={{ transform: 'rotate(180deg)', display: 'flex' }} />
+                    {t.moveBack}
+                  </button>
+                }
+              />
             ))
           )}
         </div>
@@ -301,6 +316,7 @@ export default function Planning() {
   const [activeTask, setActiveTask] = useState<TaskBrief | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const [createSprintOpen, setCreateSprintOpen] = useState(false)
+  const steps = useOpenSteps()
   // 移动端：左右两栏改为上下堆叠，整页滚动
   const isMobile = useIsMobile()
   const gridStyle: CSSProperties = isMobile
@@ -422,7 +438,13 @@ export default function Planning() {
                   <div style={emptyHintStyle}>{t.backlogEmptyPlanning}</div>
                 ) : (
                   backlogBriefs.map((task) => (
-                    <DraggableTask key={task.id} task={task} projectKey={key} onOpen={setDrawerTask} />
+                    <DraggableTask
+                      key={task.id}
+                      task={task}
+                      projectKey={key}
+                      steps={steps}
+                      onOpen={setDrawerTask}
+                    />
                   ))
                 )}
               </div>
@@ -476,6 +498,7 @@ export default function Planning() {
                 projectKey={key}
                 variant="row"
                 showStatus={false}
+                stepsOpen={steps.isOpen(activeTask.id)}
                 style={{
                   background: 'var(--card)',
                   border: '1px solid var(--accent)',
