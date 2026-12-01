@@ -1,7 +1,10 @@
+import { currentUserId } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import { useEffect, useState } from 'react'
 import { uploadTaskImage, useCreateTask, useEpics, useMembers, useSprints } from '../api/hooks'
-import type { Sprint, TaskType } from '../api/types'
+import type { Sprint, Task, TaskType } from '../api/types'
+import { useAssigneeFilter } from '../state/assigneeFilter'
+import { boardPlacement, targetSprintValue } from '../utils/createTask'
 import { bizToday, splitSprints } from '../utils/sprints'
 import { useT } from '../i18n'
 import { Icon } from './icons'
@@ -11,6 +14,8 @@ import { POINTS_CHOICES, fmtPoints, parsePointsInput } from '../utils/points'
 export interface CreateTaskDialogProps {
   slug: string
   projectKey: string
+  /** 从看板打开：默认放进当前迭代；新任务不会出现在看板上时，提示它在哪里 */
+  fromBoard?: boolean
   onClose: () => void
 }
 
@@ -18,14 +23,14 @@ function pickActiveSprint(sprints: Sprint[] | undefined): Sprint | null {
   return sprints?.find((s) => s.status === 'ACTIVE') ?? null
 }
 
-export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTaskDialogProps) {
+export default function CreateTaskDialog({ slug, projectKey, fromBoard = false, onClose }: CreateTaskDialogProps) {
   const [type, setType] = useState<TaskType>('STORY')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [points, setPoints] = useState('')
   const [assigneeId, setAssigneeId] = useState('')
-  // '' = Backlog，否则为具体 sprintId（PLANNED/ACTIVE 都可选，非必选）
-  const [sprintId, setSprintId] = useState('')
+  // null = 还没选（用默认值），'' = 待办，否则为具体 sprintId（PLANNED/ACTIVE 都可选）
+  const [sprintChoice, setSprintChoice] = useState<string | null>(null)
   const [epicId, setEpicId] = useState('')
   // 记录类型：图片 + 可选提醒（到期右上角弹框，手动关闭前不消失）
   const [images, setImages] = useState<File[]>([])
@@ -37,10 +42,12 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
   const members = useMembers(slug)
   const sprints = useSprints(slug, projectKey)
   const epics = useEpics(slug, projectKey)
+  const [assigneeFilter] = useAssigneeFilter()
   const toast = useToast()
   const t = useT()
 
   const activeSprint = pickActiveSprint(sprints.data as Sprint[] | undefined)
+  const sprintId = targetSprintValue(sprintChoice, fromBoard, activeSprint?.id)
   // 可选目标：ACTIVE 在前，其后按时间先后；CLOSED 不可选
   const selectableSprints = splitSprints(sprints.data as Sprint[] | undefined, bizToday()).upcoming
 
@@ -53,6 +60,19 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
   }, [onClose])
 
   const isRecord = type === 'RECORD'
+
+  function createdMessage(created: Task): string {
+    const key = `${projectKey}-${created.seq}`
+    // 记录本来就不进看板
+    if (!fromBoard || isRecord) return t.taskCreated(key)
+    const placement = boardPlacement(created, activeSprint?.id, assigneeFilter, currentUserId())
+    if (placement === 'filtered') return t.taskCreatedFiltered(key)
+    if (placement === 'elsewhere') {
+      const sprint = selectableSprints.find((s) => s.id === created.sprintId)
+      return t.taskCreatedIn(key, sprint?.name ?? t.backlog)
+    }
+    return t.taskCreated(key)
+  }
 
   const submit = () => {
     const trimmed = title.trim()
@@ -95,7 +115,7 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
             }
             setUploading(false)
           }
-          toast.show(t.taskCreated(`${projectKey}-${created.seq}`))
+          toast.show(createdMessage(created))
           onClose()
         },
         onError: (err) =>
@@ -350,7 +370,8 @@ export default function CreateTaskDialog({ slug, projectKey, onClose }: CreateTa
               <SelectWrap>
                 <select
                   value={sprintId}
-                  onChange={(e) => setSprintId(e.target.value)}
+                  onChange={(e) => setSprintChoice(e.target.value)}
+                  aria-label={t.target}
                   style={{ ...selStyle, height: 34 }}
                 >
                   <option value="">{t.backlog}</option>

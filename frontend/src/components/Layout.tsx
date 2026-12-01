@@ -1204,6 +1204,7 @@ export default function Layout() {
         <CreateTaskDialog
           slug={slug}
           projectKey={projectKey}
+          fromBoard={location.pathname === `/t/${slug}/board`}
           onClose={() => setShowCreateDialog(false)}
         />
       )}

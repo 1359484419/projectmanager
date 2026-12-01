@@ -128,6 +128,8 @@ const zh = {
   backlog: '待办',
   currentSprint: (name: string) => `${name}（当前）`,
   taskCreated: (key: string) => `已创建 ${key}`,
+  taskCreatedIn: (key: string, target: string) => `已创建 ${key}，放在「${target}」`,
+  taskCreatedFiltered: (key: string) => `已创建 ${key}，点「全部」就能看到`,
   createFailed: (msg: string) => `创建失败：${msg}`,
 
   // ---- 任务详情抽屉 ----

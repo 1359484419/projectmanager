@@ -18,6 +18,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, currentUserId } from '../api/client'
 import { qk, useBoard, useMembers, useProjects, useSprints } from '../api/hooks'
 import type { Board as BoardData, TaskBrief, TaskStatus } from '../api/types'
+import CreateTaskDialog from '../components/CreateTaskDialog'
+import { Icon } from '../components/icons'
 import TaskCard, { Avatar } from '../components/TaskCard'
 import TaskDrawer from '../components/TaskDrawer'
 import NoProjectEmpty from '../components/NoProjectEmpty'
@@ -192,6 +194,7 @@ function Column({
   projectKey,
   unassignedTag,
   onOpen,
+  onCreate,
 }: {
   status: TaskStatus
   label: string
@@ -200,6 +203,8 @@ function Column({
   projectKey?: string
   unassignedTag?: boolean
   onOpen: (task: TaskBrief) => void
+  /** 传入时在列头下显示「新建任务」（新任务都从待办开始，只有待办列有） */
+  onCreate?: () => void
 }) {
   const t = useT()
   const { setNodeRef, isOver } = useDroppable({ id: status })
@@ -245,6 +250,30 @@ function Column({
           {tasks.length}
         </span>
       </div>
+      {onCreate && (
+        <button
+          type="button"
+          onClick={onCreate}
+          style={{
+            flex: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            height: 32,
+            margin: '0 1px 8px',
+            borderRadius: 8,
+            border: '1px solid var(--border)',
+            background: 'var(--card)',
+            color: 'var(--dim)',
+            fontSize: 12.5,
+            cursor: 'pointer',
+          }}
+        >
+          <Icon name="plus" size={14} />
+          {t.createTaskTitle}
+        </button>
+      )}
       <div
         style={{
           flex: 1,
@@ -461,6 +490,7 @@ export default function Board() {
 
   const [activeTask, setActiveTask] = useState<TaskBrief | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
+  const [creating, setCreating] = useState(false)
   const isMobile = useIsMobile()
   const [mobileStatus, setMobileStatus] = useState<TaskStatus>('TODO')
   const sensors = useSensors(
@@ -593,6 +623,7 @@ export default function Board() {
                 projectKey={projectKey}
                 unassignedTag={assigneeFilter === 'me'}
                 onOpen={setDrawerTask}
+                onCreate={col.status === 'TODO' ? () => setCreating(true) : undefined}
               />
             ))}
           </div>
@@ -607,6 +638,14 @@ export default function Board() {
             ) : null}
           </DragOverlay>
         </DndContext>
+      )}
+      {creating && (
+        <CreateTaskDialog
+          slug={slug}
+          projectKey={projectKey}
+          fromBoard
+          onClose={() => setCreating(false)}
+        />
       )}
       {drawerTask && (
         <TaskDrawer

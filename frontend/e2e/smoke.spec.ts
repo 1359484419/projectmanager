@@ -190,6 +190,42 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await page.screenshot({ path: 'test-results/activity-actor.png' })
   await drawer.getByLabel('关闭').click()
 
+  // ---------- 看板里新建任务：默认当前迭代，也可以改；不在看板上时说明去了哪里 ----------
+  const todoColumn = page.locator('[data-column=TODO]')
+  const taskDialog = page.getByRole('dialog', { name: '新建任务' })
+  const target = taskDialog.getByLabel('挂载到')
+  const createFromDialog = async (title: string) => {
+    await taskDialog.getByPlaceholder('任务标题').fill(title)
+    await taskDialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(taskDialog).toHaveCount(0)
+  }
+  await todoColumn.getByRole('button', { name: '新建任务', exact: true }).click()
+  await expect(target.locator('option:checked')).toHaveText('迭代 2（当前）')
+  await page.screenshot({ path: 'test-results/board-create.png' })
+  await createFromDialog('看板新建任务')
+  await expect(page.getByText('已创建 SMK-4', { exact: true })).toBeVisible()
+  await expect(todoColumn.getByText('看板新建任务')).toBeVisible()
+  // 改选后面的迭代
+  await todoColumn.getByRole('button', { name: '新建任务', exact: true }).click()
+  const later = await target.locator('option', { hasText: /^迭代 3（/ }).getAttribute('value')
+  await target.selectOption(later!)
+  await createFromDialog('放到下个迭代的任务')
+  await expect(page.getByText('已创建 SMK-5，放在「迭代 3」')).toBeVisible()
+  // 在看板页点顶栏「新建」也默认当前迭代；改选「待办」要尊重用户的选择
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await expect(target.locator('option:checked')).toHaveText('迭代 2（当前）')
+  await target.selectOption('')
+  await createFromDialog('放到待办的任务')
+  await expect(page.getByText('已创建 SMK-6，放在「待办」')).toBeVisible()
+  await expect(page.locator('[data-column]').getByText(/放到(下个迭代|待办)的任务/)).toHaveCount(0)
+  // 其他页面仍默认「待办」
+  await nav(page, '待办')
+  await expect(page.getByText('放到待办的任务')).toBeVisible()
+  await expect(page.getByText('放到下个迭代的任务')).toHaveCount(0)
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await expect(target.locator('option:checked')).toHaveText('待办')
+  await taskDialog.getByRole('button', { name: '取消' }).click()
+
   // ---------- 13. 帮助：左侧展开章节列表，正文和截图都能加载 ----------
   await page.getByRole('button', { name: '帮助', exact: true }).click()
   await page.locator('#side-help-list').getByRole('link', { name: '新建任务', exact: true }).click()

@@ -128,6 +128,8 @@ const en: typeof import('./zh').default = {
   backlog: 'Backlog',
   currentSprint: (name: string) => `${name} (current)`,
   taskCreated: (key: string) => `Created ${key}`,
+  taskCreatedIn: (key: string, target: string) => `Created ${key} in ${target}`,
+  taskCreatedFiltered: (key: string) => `Created ${key}. Select "All" to see it`,
   createFailed: (msg: string) => `Create failed: ${msg}`,
 
   // ---- Task drawer ----
