@@ -19,7 +19,14 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
    ```
 
    `<域名>` 是跬步的 HTTPS 地址（反代到 Java 的 `/mcp`）；加 `--scope user` 可对所有项目生效。没有域名时才退回 `http://<host>:8080/mcp`（IP 直连 Java 的 8080，不是助手端口）——此时 PAT 会以**明文**在网络上传输，只建议内网使用。
-3. **安装本 skill**（可选）：把仓库的 `skill/` 目录复制为 `~/.claude/skills/pm-assistant/`（Claude Code 启动时自动发现）。没装 skill 的客户端（Cursor 等）可以直接用 server 自带的提示词模板 `daily_report` / `weekly_report` / `plan_from_notes`，内容与本文件的流程一致。
+
+   Codex 的令牌从环境变量读取（先在 shell 里设好 `PM_PAT`，不要写进命令）：
+
+   ```bash
+   codex mcp add pm --url https://<域名>/mcp --bearer-token-env-var PM_PAT
+   ```
+
+3. **安装本 skill**（可选）：把仓库的 `skill/` 目录复制为 `~/.claude/skills/pm-assistant/`（Codex 用 `~/.agents/skills/pm-assistant/`）。仓库里的 skill 更新后要重新复制，并重开会话；服务端工具有变化时同样要重开会话才能看到。没装 skill 的客户端（Cursor 等）可以直接用 server 自带的提示词模板 `daily_report` / `weekly_report` / `plan_from_notes`，内容与本文件的流程一致。
 4. **验证**：对话里问「列出项目」，`list_projects` 应返回项目列表；`claude mcp list` 里 `pm` 应显示已连接。凭证错误会得到 401 `UNAUTHENTICATED`（PAT 被吊销、或被移出租户后同样如此）；503 `MCP_UNAVAILABLE` 表示服务器上的 `pm-agent` 服务没起。
 
 ## 可用工具
@@ -51,9 +58,19 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 **资源与提示词**：`pm://projects`（项目列表）、`pm://me/work`（我的全部任务，跨项目）、`pm://projects/{key}/sprints/current`（当前迭代看板）；提示词 `daily_report(project_key?)`、`weekly_report(project_key?)`、`plan_from_notes(notes)`。
 
+## 迭代怎么运转
+
+项目默认开启自动轮转（`list_projects` 返回的 `autoRotate`）：
+
+- **自动排期**：系统始终排好今天起 6 个月的迭代，到期自动关闭并开始下一个，**不需要手动创建或开始迭代**。`next` 指最近的、还没过期的已计划迭代；更远的用迭代名称（从 `list_sprints` 查）。
+- **未完成的任务自动接续**：只有 `DONE` 算完成；`TODO` / `IN_PROGRESS` / `COMPLETED`（待验收）到期时全部移到下一个迭代。手动关闭缺省也是这样。
+- **提前手动关闭**：当前迭代的结束日改为今天，下一个迭代从今天开始，但原定结束日不变，所以**那一期会更长**。
+- **`autoRotate: false` 的项目**：不自动排期、关闭或开始迭代，要在网页「所有迭代」页创建，并手动开始。关闭时如果没有已计划的迭代，未完成的任务会退回待办。
+- **权限**：只有管理员能开始或关闭迭代，普通成员调用会得到 `FORBIDDEN`。
+
 ## 安全规则（必须遵守）
 
-- **L3 工具（`close_sprint` / `start_sprint`）不可逆：必须先向用户展示影响并获得明确确认，之后才传 `confirm: true`。** 展示内容至少包括：项目、迭代名称与起止日期、关闭时未完成任务的数量与去向（回待办 / 移到哪个迭代）。不带 `confirm` 或为 false 会得到 `CONFIRM_REQUIRED`，这是设计如此，不要为了让调用通过而自行填 true。
+- **L3 工具（`close_sprint` / `start_sprint`）不可逆：必须先向用户展示影响并获得明确确认，之后才传 `confirm: true`。** 展示内容至少包括：项目、迭代名称与起止日期、关闭时未完成任务（含待验收）的数量与去向（缺省移到下一个迭代，写出名称；也可回待办或移到指定迭代）；自动轮转项目还要说明下一个迭代会立即开始，提前关闭会让它变长。不带 `confirm` 或为 false 会得到 `CONFIRM_REQUIRED`，这是设计如此，不要为了让调用通过而自行填 true。
 - **`create_tasks` 先 `dry_run: true` 展示预览再执行**：把预览里的标题 / 类型 / 天数 / 负责人 / 长期计划 / 目标迭代列成表格给用户看，`failed[]` 里的项先纠正（NOT_FOUND / AMBIGUOUS），用户确认后再去掉 `dry_run` 正式创建，并把返回的展示号回显。未确认不得创建。
 - 单次 `create_tasks` 不超过 20 条；更多请分批并逐批确认。
 - L2 修改（状态 / 字段 / 移动迭代）幂等可回退，用户指令明确时直接执行并回显结果；含糊时（"完成"是 COMPLETED 还是 DONE？"上个迭代"是哪个？）先问一句。
@@ -63,7 +80,9 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 ## 能力边界（做不到的事与替代）
 
-- 不能创建迭代：`sprint: "next"` 在没有已计划迭代时返回 `NEXT_SPRINT_MISSING`（不会自动预建），请用户在网页「所有迭代」页先建。
+- 不能创建迭代。自动轮转的项目已经排好，一般用不到；`sprint: "next"` 返回 `NEXT_SPRINT_MISSING` 通常说明项目关了自动轮转，请用户在网页「所有迭代」页创建，或让管理员在租户管理页打开该项目的「迭代自动轮转」。
+- **查不到历史迭代的完成率**：未完成的任务关闭时已移走，用 `get_board` 看已关闭的迭代会显得几乎全部完成，不能拿来算完成率。请用户看网页「所有迭代 → 历史」。
+- **查不到整个项目的完成比例**：`get_project_overview` 的 `counts` / `donePct` 只算当前迭代。整个项目的进度请用户看网页「路线图」。
 - 不能创建「记录」（RECORD 类型）、不能删除任务 / 子任务 / 迭代 / 长期计划、不能管理成员或容量——这些留给网页或页内助手。
 - `search_tasks` 最多 20 条且只按关键词；`list_my_work(scope="previous")` 只取最近关闭的一个迭代，`scope="all"` 才遍历当前 / 下一 / 全部已关闭迭代 + 待办（迭代越多请求越多），周报跨两个以上迭代时用 `scope="all"` + `done_since` 补。
 - 工具只看得到 PAT 绑定的那个租户；换租户要换 PAT。
@@ -84,7 +103,7 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 
 用户说「写今天的日报」：
 
-1. `list_my_work(scope: "current")` 取当前迭代我的全部任务（进行中 / 今日完成从这里来，每行带 `statusChangedAt`；多项目成员不传 `project_key`，自动跨项目）；再 `list_my_work(scope: "current", status_changed_since: "<今天 yyyy-MM-dd>")` 只拿今天状态变过的，作「今日完成」候选；待办池另调 `list_my_work(scope: "backlog")`。**不要用 `scope: "all"`**：它会遍历全部已关闭迭代，迭代越多请求越多，只有要补更早迭代的任务时才用。
+1. `list_my_work(scope: "current")` 取当前迭代我的全部任务（进行中 / 今日完成从这里来，每行带 `statusChangedAt`；多项目成员不传 `project_key`，自动跨项目）；再 `list_my_work(scope: "current", status_changed_since: "<今天 yyyy-MM-dd>")` 只拿今天状态变过的，作「今日完成」候选；**还要调 `list_my_work(scope: "previous", status_changed_since: "<今天 yyyy-MM-dd>")`** 一并作候选：今天关闭过迭代时，已 `DONE` 的任务留在刚关闭的迭代里，只查 current 会漏（多次结果按展示号去重）；待办池另调 `list_my_work(scope: "backlog")`。**不要用 `scope: "all"`**：它会遍历全部已关闭迭代，迭代越多请求越多，只有要补更早迭代的任务时才用。
 2. 归组，**今日完成**的唯一规则：status 为 COMPLETED 或 DONE 且 statusChangedAt 是今天 → 今日完成（`statusChangedAt` 只在状态变更时推进，改标题/描述不动它；迭代里早先就已 `COMPLETED`/`DONE` 的不算今天）；`IN_PROGRESS` → **进行中**（进展用 `description` 摘要与 `subtaskDone/subtaskTotal`，需要更多细节再 `get_task` 看评论与子任务）；`TODO` → **待办 / 明日计划**。
 3. 只输出文字，不创建或修改任何任务；系统不存档报告。
 
@@ -128,12 +147,12 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 - {无则写"无"}
 ```
 
-### 4. 关闭 / 开始迭代（L3）
+### 4. 关闭 / 开始迭代（L3，仅管理员）
 
-用户说「把这个迭代关了」：
+自动轮转的项目到期会自动关闭并开始下一个，只有想**提前**结束时才需要手动关闭。用户说「把这个迭代关了」：
 
-1. `get_project_overview` 取当前迭代名与日期，`get_board(sprint: "current")` 数一下未完成任务。
-2. 向用户展示：迭代名、起止日期、未完成任务数、去向（回待办 / 移到下一迭代）、"此操作不可逆"，**等用户明确同意**。
+1. `get_project_overview` 取当前和下一个迭代的名称与日期，`list_projects` 看 `autoRotate`，`get_board(sprint: "current")` 数一下未完成任务（除 `DONE` 外的三列，含待验收）。
+2. 向用户展示：迭代名、起止日期、未完成任务数、去向（缺省移到下一个迭代）、自动轮转项目的下一个迭代会从今天开始且结束日不变、"此操作不可逆"，**等用户明确同意**。
 3. 同意后 `close_sprint(sprint: "current", unfinished?: "next" | "backlog" | "move", target_sprint?: "<名称>", confirm: true)`（不传 `unfinished` 就移到下一个迭代；项目开着自动轮转时，下一个迭代会立即开始，不用再调 `start_sprint`）；开始迭代同理 `start_sprint(sprint: "<名称>" | "next", confirm: true)`。
 
 ## 错误处理
@@ -143,7 +162,8 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 | code | 含义 | 下一步 |
 |---|---|---|
 | `NOT_FOUND` | 项目 key / 展示号 / 迭代名 / 成员不存在 | 按 message 提示核对（`list_projects`、`search_tasks`、`list_members`），不要换个写法盲试 |
-| `NEXT_SPRINT_MISSING` | `sprint: "next"` 但没有已计划的下一个迭代 | MCP 不能建迭代：请用户在网页「所有迭代」页创建后再调 |
+| `NEXT_SPRINT_MISSING` | `sprint: "next"` 但没有已计划的下一个迭代（通常是项目关了自动轮转） | MCP 不能建迭代：请用户在网页「所有迭代」页创建，或打开自动轮转后再调 |
+| `FORBIDDEN` | 没有权限；开始或关闭迭代仅管理员可操作 | 如实告诉用户，请管理员操作；不要重试或换工具绕过 |
 | `AMBIGUOUS` | 名称匹配到多个，或租户有多个项目却没给 `project_key` | 把 `candidates` 给用户选后重调 |
 | `VALIDATION` | 入参不合法（未知字段、天数步进、超过 20 条、状态枚举） | 按 message 改参数重调 |
 | `CONFIRM_REQUIRED` | L3 工具没带 `confirm: true` | 回到「安全规则」第一条：先展示影响并取得同意 |
@@ -156,13 +176,15 @@ description: 通过跬步（Kuibu / projectmanager）的 MCP 工具管理任务�
 | 用户说 | 动作 |
 |---|---|
 | "把这些事整理成任务挂到当前迭代" | 整理 → `create_tasks(dry_run)` 展示确认 → `create_tasks(sprint: "current")` |
-| "放到下个迭代" | 同上，`sprint: "next"`（没有已计划迭代会 `NEXT_SPRINT_MISSING`，请先在网页「所有迭代」页创建） |
+| "放到下个迭代" | 同上，`sprint: "next"`（自动轮转的项目已经排好，不用先建） |
 | "先放待办" | 同上，`sprint: "backlog"` |
 | "XX-0 做完了" | `update_task_status("XX-0", "COMPLETED")`；"验收过了 / 上线了" 用 `DONE`；"开始做了" 用 `IN_PROGRESS` |
 | "XX-0 改成 2 天 / 指给张三 / 挂到登录改造" | `update_task("XX-0", points: 2)` / `assignee: "张三"` / `epic_name: "登录改造"` |
 | "XX-0 挪到下个迭代 / 挪回待办" | `move_task_to_sprint("XX-0", "next" / "backlog")` |
 | "给 XX-0 记一句：接口已联调" | `add_comment("XX-0", "接口已联调")` |
 | "我这个迭代都有啥任务" / "我有哪些待办" | `list_my_work(scope: "current" / "backlog")` 列表格 |
-| "项目现在什么情况" | `get_project_overview` |
+| "当前迭代什么情况" | `get_project_overview` |
+| "整个项目完成了多少" / "以前的迭代完成得怎么样" | 工具查不到，请用户看网页「路线图」/「所有迭代 → 历史」，不要自己估算 |
+| "帮我建下个迭代" | 先看 `autoRotate`：为 true 就告诉用户已自动排好，并给出下一个迭代的名称和日期；为 false 就请用户去网页创建 |
 | "写日报 / 写周报 / standup" | 流程 2 / 流程 3 |
 | "关掉当前迭代 / 开始下个迭代" | 流程 4（展示影响 → 同意 → `confirm: true`） |

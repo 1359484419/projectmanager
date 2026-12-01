@@ -140,3 +140,23 @@ def test_skill_capability_boundary_describes_scope_all_truthfully():
     assert "全部已关闭" in boundary or "所有已关闭" in boundary
     desc = next(d.description for d in mcp_profile() if d.name == "list_my_work")
     assert "已关闭" in desc
+
+
+def test_daily_report_includes_sprint_closed_today():
+    """手动关闭后会立即开始下一个迭代，当天已 DONE 的任务留在刚关闭的迭代里：只查 current 会漏。"""
+    assert 'list_my_work(scope: "previous", status_changed_since: "<今天 yyyy-MM-dd>")' in _skill_section("2. 日报")
+    assert 'list_my_work(scope="previous", status_changed_since="今天的日期")' in daily_report()
+    assert 'list_my_work(scope="previous", project_key="XX", status_changed_since="今天的日期")' in daily_report("XX")
+
+
+def test_skill_describes_auto_schedule_and_admin_only():
+    """自动排期上线后：不再一律让用户先去网页建迭代；开始/关闭仅管理员；历史完成率不能用看板现算。"""
+    assert "## 迭代怎么运转" in SKILL
+    assert "（不会自动预建）" not in SKILL
+    assert any(line.startswith("| `FORBIDDEN`") and "管理员" in line for line in SKILL.splitlines())
+    boundary = SKILL.split("## 能力边界", 1)[1].split("## ", 1)[0]
+    assert "历史" in boundary and "get_board" in boundary and "路线图" in boundary
+
+
+def test_codex_connect_command_matches_cli():
+    assert "codex mcp add pm --url https://<域名>/mcp --bearer-token-env-var" in SKILL

@@ -47,6 +47,8 @@ def daily_report(project_key: str | None = None) -> str:
         f'1. 调 list_my_work(scope="current"{_pk(project_key)}) 取我在当前迭代的任务（进行中 / 今日完成从这里来，'
         f'每行带 statusChangedAt）；再调 list_my_work(scope="current"{_pk(project_key)}, '
         'status_changed_since="今天的日期") 只拿今天状态变过的，作「今日完成」候选；'
+        f'还要调 list_my_work(scope="previous"{_pk(project_key)}, status_changed_since="今天的日期") 一并作候选：'
+        '今天关闭过迭代时，已 DONE 的任务留在刚关闭的迭代里，只查 current 会漏（按展示号去重）；'
         f'待办池另调 list_my_work(scope="backlog"{_pk(project_key)})。'
         '不要用 scope="all"：它会遍历全部已关闭迭代，迭代越多请求越多，只有要补更早迭代的任务时才用。\n'
         f"2. 归组：{DONE_TODAY_RULE}；迭代里早先就已 COMPLETED/DONE 的不算今天；IN_PROGRESS → 进行中"

@@ -79,7 +79,7 @@ curl http://<服务器IP>:8080/api/health   # → {"status":"ok"}
    claude mcp add --transport http pm https://<域名>/mcp --header "Authorization: Bearer pmt_<令牌>"
    ```
    没有域名时才退回 `http://<host>:8080/mcp`（IP 直连 Java 的 8080，不是助手端口）——此时 PAT 会以**明文**在网络上传输，只建议内网使用。
-3. 安装配套 skill（可选，Claude Code）：把 `skill/` 目录复制为 `~/.claude/skills/pm-assistant/`。没装 skill 的客户端可直接用 server 自带的提示词模板 `daily_report` / `weekly_report` / `plan_from_notes`。
+3. 安装配套 skill（可选）：把 `skill/` 目录复制为 `~/.claude/skills/pm-assistant/`（Codex 用 `~/.agents/skills/pm-assistant/`，接入命令见 `skill/SKILL.md`）。仓库里的 skill 更新后要重新复制，并重开会话。没装 skill 的客户端可直接用 server 自带的提示词模板 `daily_report` / `weekly_report` / `plan_from_notes`。
 4. 验证：对话里说「列出项目」，应调用 `list_projects` 返回项目列表。
 
 ### 工具清单
