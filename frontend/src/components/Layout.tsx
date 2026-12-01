@@ -25,6 +25,7 @@ import { useToast } from './ui'
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import type { NotificationItem, SearchHit, Task, TaskBrief } from '../api/types'
 import { Icon, type IconName } from './icons'
+import { HELP_SECTIONS } from '../help/sections'
 import { Avatar } from './TaskCard'
 import StatusBadge from './StatusBadge'
 import TypeIcon from './TypeIcon'
@@ -302,6 +303,62 @@ function SideNavLink({ item, expanded, onNavigate }: { item: NavItem; expanded: 
         </>
       )}
     </NavLink>
+  )
+}
+
+/** 左侧栏「帮助」：点开是章节列表；侧栏收起时只剩图标，直接进入第一章。正在看帮助时自动展开。 */
+function SideHelp({ expanded, onHelp, onNavigate }: { expanded: boolean; onHelp: boolean; onNavigate: () => void }) {
+  const t = useT()
+  const [open, setOpen] = useState(onHelp)
+  useEffect(() => {
+    if (onHelp) setOpen(true)
+  }, [onHelp])
+
+  if (!expanded) {
+    return <SideNavLink item={{ path: 'help', label: t.navHelp, icon: 'help' }} expanded={false} onNavigate={onNavigate} />
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="nav-link"
+        aria-expanded={open}
+        aria-controls="side-help-list"
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 10, height: 32, flex: 'none', padding: '0 10px',
+          border: 'none', borderRadius: 7, background: 'transparent', color: onHelp ? 'var(--text)' : 'var(--dim)',
+          fontSize: 13, fontWeight: onHelp ? 550 : 450, textAlign: 'left', cursor: 'pointer',
+        }}
+      >
+        <Icon name="help" size={16} />
+        <span style={{ flex: 1, whiteSpace: 'nowrap' }}>{t.navHelp}</span>
+        <span style={{ display: 'flex', transform: open ? undefined : 'rotate(-90deg)', transition: 'transform .12s' }}>
+          <Icon name="chevron" size={14} />
+        </span>
+      </button>
+      {open && (
+        <div id="side-help-list" style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {HELP_SECTIONS.map((id) => (
+            <NavLink
+              key={id}
+              to={`help/${id}`}
+              onClick={onNavigate}
+              className={({ isActive }) => (isActive ? '' : 'nav-link')}
+              style={({ isActive }) => ({
+                flex: 'none', padding: '5px 10px 5px 36px', borderRadius: 7, fontSize: 12.5, lineHeight: '18px',
+                textDecoration: 'none',
+                ...(isActive
+                  ? { background: 'var(--accent-soft)', color: 'var(--text)', fontWeight: 550 }
+                  : { color: 'var(--dim)' }),
+              })}
+            >
+              {t.helpSections[id]}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -832,6 +889,12 @@ export default function Layout() {
           {navAdmin.map((item) => (
             <SideNavLink key={item.path} item={item} expanded={sidebarExpanded} onNavigate={() => setDrawerOpen(false)} />
           ))}
+          <div style={{ height: 1, flex: 'none', background: 'var(--border)', margin: '8px 6px' }} />
+          <SideHelp
+            expanded={sidebarExpanded}
+            onHelp={location.pathname.startsWith(`/t/${slug}/help`)}
+            onNavigate={() => setDrawerOpen(false)}
+          />
         </nav>
 
         {/* 底部用户区 */}

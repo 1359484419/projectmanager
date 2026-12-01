@@ -132,6 +132,7 @@ Flyway 迁移在 `backend/src/main/resources/db/migration/V*.sql`，前向增量
 - 路由在 `App.tsx`：`/login`、`/accept-invite`、`/tenants`，租户内页面全部挂在 `/t/:slug` 的 `Layout` 下。
 - `api/client.ts`：fetch 封装 + token 存 localStorage + 401 自动 refresh（并发共享一次）；`api/hooks.ts` 集中所有 TanStack Query hooks 和查询键 `qk`（一律以 slug 开头，失效缓存按此前缀）；`api/types.ts` 与后端 `*View` record 一一对应。新增接口在这三处加，页面不直接 fetch。
 - i18n：`useT()` 取文案，`i18n/zh.ts` 与 `en.ts` 键同构（`Translations = typeof zh`）。默认中文且**中文版不出现英文**；产品术语：Sprint→迭代、Backlog→待办、Epic→长期计划、Points→天数、Token→令牌、slug→标识。新增 UI 文案两份都要加。
+- 帮助（使用指南）：`/t/:slug/help/:section`，左侧栏「帮助」展开章节列表。章节清单与顺序在 `src/help/sections.ts`，正文是静态 HTML `src/help/chapters/<id>.html`（随代码构建，禁止放脚本或用户数据），截图在 `public/help/`（无需登录即可访问，只能用虚构数据），标题在 i18n 的 `helpSections`；四处由 `tests/unit/help-guide.test.ts` 核对。改了界面或业务规则要同步更新正文和截图。
 - 图片等需要 Authorization 的资源用 fetch + blob，不能直接 `<img src>`。
 - 生产 SPA fallback 由 `WebConfig.addResourceHandlers` 提供（`/api`、`/mcp`、带扩展名路径不 fallback），开发时由 Vite 代理。
 

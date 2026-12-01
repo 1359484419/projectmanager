@@ -81,6 +81,21 @@ const en: typeof import('./zh').default = {
   navRoadmap: 'Roadmap',
   navAdmin: 'Admin',
   navSettings: 'Settings',
+  navHelp: 'Help',
+  helpChineseOnly: 'This guide is currently available in Chinese only.',
+  helpSections: {
+    intro: 'What is Kuibu',
+    login: 'First sign-in',
+    interface: 'Find your way around',
+    'create-task': 'Create a task',
+    'update-progress': 'Update progress',
+    'task-detail': 'View and edit tasks',
+    sprints: 'Sprints',
+    progress: 'Track completion',
+    assistant: 'Use the assistant',
+    admin: 'Admin tasks',
+    faq: 'FAQ',
+  },
 
   // ---- Top bar ----
   searchPlaceholder: 'Search tasks…',

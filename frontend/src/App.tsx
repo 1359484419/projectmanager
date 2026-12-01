@@ -17,6 +17,7 @@ import Records from './pages/Records'
 import Roadmap from './pages/Roadmap'
 import TenantAdmin from './pages/TenantAdmin'
 import Settings from './pages/Settings'
+import Help from './pages/Help'
 
 const queryClient = new QueryClient()
 
@@ -44,6 +45,8 @@ export default function App() {
               <Route path="records" element={<Records />} />
               <Route path="admin" element={<TenantAdmin />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="help" element={<Help />} />
+              <Route path="help/:section" element={<Help />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/login" replace />} />

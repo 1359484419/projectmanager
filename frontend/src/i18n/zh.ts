@@ -81,6 +81,21 @@ const zh = {
   navRoadmap: '路线图',
   navAdmin: '租户管理',
   navSettings: '个人设置',
+  navHelp: '帮助',
+  helpChineseOnly: '使用指南目前只有中文版。',
+  helpSections: {
+    intro: '跬步是什么',
+    login: '第一次登录',
+    interface: '认识界面',
+    'create-task': '新建任务',
+    'update-progress': '更新任务进度',
+    'task-detail': '查看和修改任务',
+    sprints: '查看迭代',
+    progress: '查看完成情况',
+    assistant: '使用助手',
+    admin: '管理员操作',
+    faq: '常见问题',
+  },
 
   // ---- 顶栏 ----
   searchPlaceholder: '搜索任务（标题/描述）…',

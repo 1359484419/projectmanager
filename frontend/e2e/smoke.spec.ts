@@ -172,4 +172,21 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await page.getByTestId('sprint-strip').getByRole('button', { name: /^迭代 1 / }).click()
   await expect(page.getByText('完成 1 / 3（33%）')).toBeVisible()
   await page.screenshot({ path: 'test-results/roadmap-after-close.png' })
+
+  // ---------- 13. 帮助：左侧展开章节列表，正文和截图都能加载 ----------
+  await page.getByRole('button', { name: '帮助', exact: true }).click()
+  await page.locator('#side-help-list').getByRole('link', { name: '新建任务', exact: true }).click()
+  await page.waitForURL(`**/t/${slug}/help/create-task`)
+  await expect(page.getByRole('heading', { name: '新建任务', level: 1 })).toBeVisible()
+  const helpImages = page.locator('.help-guide img')
+  await expect(helpImages).toHaveCount(2)
+  for (const img of await helpImages.all()) {
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  }
+  // 换章节后回到页面顶部；未知章节回到第一章
+  await page.getByRole('link', { name: '更新任务进度 →' }).click()
+  await expect(page.getByRole('heading', { name: '更新任务进度', level: 1 })).toBeInViewport()
+  await page.goto(`/t/${slug}/help/not-exist`)
+  await page.waitForURL(`**/t/${slug}/help/intro`)
+  await expect(page.getByRole('heading', { name: '跬步是什么', level: 1 })).toBeVisible()
 })
