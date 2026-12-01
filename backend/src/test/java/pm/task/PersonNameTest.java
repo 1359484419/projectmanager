@@ -15,7 +15,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 评论和变更历史直接带姓名：成员退出团队后仍显示原名；系统操作没有操作人，姓名为 null。 */
+/** 评论、变更历史和任务负责人直接带姓名：成员退出团队后仍显示原名；系统操作没有操作人，姓名为 null。 */
 @SuppressWarnings({"unchecked", "rawtypes"})
 class PersonNameTest extends IntegrationTest {
 
@@ -73,6 +73,53 @@ class PersonNameTest extends IntegrationTest {
         // 全是系统操作：没有任何 id 可查，也不能报错
         jdbc.update("update activities set actor_id = null where task_id = ?", taskId);
         assertThat(names("/activities", "actorName")).isNotEmpty().containsOnlyNulls();
+    }
+
+    /**
+     * 待办列表和单任务接口都要带负责人姓名：助手看到 assigneeName 键就直接用，
+     * 有负责人却返回 null 会被当成「未指派」。
+     */
+    @Test
+    void tasks_showAssigneeName_inBacklogAndSingleTask() {
+        fx.addMemberToA();
+        Map me = member("MEMBER");
+        String memberName = (String) me.get("displayName");
+        Map admin = member("ADMIN");
+        String tasks = base + "/projects/PM/tasks";
+
+        Map created = fx.exchange(fx.adminTokenA, HttpMethod.POST, tasks,
+                Map.of("type", "TASK", "title", "成员的任务", "assigneeId", me.get("userId"))).getBody();
+        assertThat(created).containsEntry("assigneeName", memberName);
+        String one = base + "/tasks/" + created.get("id");
+        assertThat(fx.exchange(fx.adminTokenA, HttpMethod.GET, one, null).getBody())
+                .containsEntry("assigneeName", memberName);
+        fx.exchange(fx.adminTokenA, HttpMethod.POST, tasks,
+                Map.of("type", "TASK", "title", "管理员的任务", "assigneeId", admin.get("userId")));
+        Map done = fx.exchange(fx.adminTokenA, HttpMethod.POST, tasks,
+                Map.of("type", "TASK", "title", "成员已完成的任务", "assigneeId", me.get("userId"))).getBody();
+        fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/tasks/" + done.get("id"), Map.of("status", "DONE"));
+        String adminName = (String) admin.get("displayName");
+        // setUp 建的第一个任务没有负责人
+        assertThat(backlogAssignees()).containsExactly(null, memberName, adminName, memberName);
+
+        // 移除成员：没做完的任务变成未指派，已完成的保留负责人和姓名
+        fx.exchange(fx.adminTokenA, HttpMethod.DELETE, base + "/members/" + me.get("userId"), null);
+        assertThat(fx.getList(fx.adminTokenA, base + "/members").getBody()).hasSize(1);
+        assertThat(fx.exchange(fx.adminTokenA, HttpMethod.GET, one, null).getBody())
+                .containsEntry("assigneeId", null).containsEntry("assigneeName", null);
+        assertThat(backlogAssignees()).containsExactly(null, null, adminName, memberName);
+
+        // 改负责人后立即返回的那条也是新姓名
+        assertThat(fx.exchange(fx.adminTokenA, HttpMethod.PATCH, one, Map.of("assigneeId", admin.get("userId"))).getBody())
+                .containsEntry("assigneeName", adminName);
+    }
+
+    private List<String> backlogAssignees() {
+        return ((List<Map>) (List) fx.getList(fx.adminTokenA, base + "/projects/PM/backlog").getBody()).stream()
+                .map(m -> {
+                    assertThat(m).containsKey("assigneeName");
+                    return (String) m.get("assigneeName");
+                }).toList();
     }
 
     private Map member(String role) {

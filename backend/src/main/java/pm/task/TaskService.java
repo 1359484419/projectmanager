@@ -54,20 +54,21 @@ public class TaskService {
 
     public record TaskView(Long id, Long projectId, int seq, String displayKey, Task.Type type,
                            String title, String description, BigDecimal points, Long epicId,
-                           Long sprintId, Long assigneeId, Task.Status status, String rank,
+                           Long sprintId, Long assigneeId, String assigneeName,
+                           Task.Status status, String rank,
                            Instant createdAt, Instant updatedAt, Instant statusChangedAt,
                            Instant doneAt, Long createdBy,
                            Instant remindAt, boolean reminderDismissed,
                            Integer subtaskDone, Integer subtaskTotal, String nextSubtask) {
-        public static TaskView from(Task t, String projectKey) {
-            return from(t, projectKey, null);
-        }
-
-        /** count 为 null 表示未装配计数（单任务响应）；列表接口统一走带计数的版本。 */
-        public static TaskView from(Task t, String projectKey, SubtaskCount count) {
+        /**
+         * names 必传（{@link UserRepository#displayNames}，允许 get(null)）：助手看到 assigneeName 键就直接用，
+         * 有负责人却给 null 会被当成未指派。count 为 null 表示未装配计数（单任务响应）。
+         */
+        static TaskView from(Task t, String projectKey, Map<Long, String> names, SubtaskCount count) {
             return new TaskView(t.getId(), t.getProjectId(), t.getSeq(),
                     projectKey + "-" + t.getSeq(), t.getType(), t.getTitle(), t.getDescription(),
                     t.getPoints(), t.getEpicId(), t.getSprintId(), t.getAssigneeId(),
+                    names.get(t.getAssigneeId()),
                     t.getStatus(), t.getRank(), t.getCreatedAt(), t.getUpdatedAt(),
                     t.getStatusChangedAt(), t.getDoneAt(),
                     t.getCreatedBy(), t.getRemindAt(), t.isReminderDismissed(),
@@ -143,7 +144,7 @@ public class TaskService {
         tasks.save(task);
         recorder.record(task, actor, "CREATED", null, project.getKey() + "-" + seq, source);
         notifications.recordAssigned(task.getId(), task.getAssigneeId(), actor);
-        return TaskView.from(task, project.getKey());
+        return view(task, project.getKey());
     }
 
     /** 状态流转：推进 status_changed_at；进 DONE 写 done_at，离开清空；写 STATUS_CHANGED。 */
@@ -267,7 +268,7 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<TaskView> backlog(String projectKey) {
         Project project = projects.findByKey(projectKey).orElseThrow(ApiException::notFound);
-        return withSubtaskCounts(
+        return toViews(
                 tasks.findByProjectIdAndSprintIdIsNullOrderByRankAsc(project.getId()),
                 project.getKey());
     }
@@ -275,16 +276,17 @@ public class TaskService {
     /** 记录模块：项目内我创建的 RECORD 列表（新的在前；记录是创建者私有数据）。 */
     public List<TaskView> records(String projectKey, Long userId) {
         Project project = projects.findByKey(projectKey).orElseThrow(ApiException::notFound);
-        return withSubtaskCounts(tasks.findRecords(project.getId(), userId), project.getKey());
+        return toViews(tasks.findRecords(project.getId(), userId), project.getKey());
     }
 
-    /** 列表装配子任务进度角标：一次 GROUP BY 聚合查询覆盖整批，避免 N+1。 */
-    private List<TaskView> withSubtaskCounts(List<Task> list, String projectKey) {
+    /** 列表装配负责人姓名与子任务进度角标：各一次批量查询覆盖整批，避免 N+1。 */
+    private List<TaskView> toViews(List<Task> list, String projectKey) {
         Map<Long, SubtaskCount> counts = subtaskRepo
                 .countByTaskIds(list.stream().map(Task::getId).toList()).stream()
                 .collect(java.util.stream.Collectors.toMap(SubtaskCount::getTaskId, c -> c));
+        Map<Long, String> names = users.displayNames(list.stream().map(Task::getAssigneeId).toList());
         return list.stream()
-                .map(t -> TaskView.from(t, projectKey, counts.get(t.getId())))
+                .map(t -> TaskView.from(t, projectKey, names, counts.get(t.getId())))
                 .toList();
     }
 
@@ -349,7 +351,12 @@ public class TaskService {
 
     public TaskView toView(Task task) {
         Project project = projects.findOneById(task.getProjectId()).orElseThrow(ApiException::notFound);
-        return TaskView.from(task, project.getKey());
+        return view(task, project.getKey());
+    }
+
+    private TaskView view(Task task, String projectKey) {
+        return TaskView.from(task, projectKey,
+                users.displayNames(java.util.Collections.singletonList(task.getAssigneeId())), null);
     }
 
     // ---------- 内部 ----------

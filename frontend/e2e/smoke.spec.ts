@@ -215,12 +215,17 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await page.getByRole('button', { name: '新建', exact: true }).click()
   await expect(target.locator('option:checked')).toHaveText('迭代 2（当前）')
   await target.selectOption('')
+  await taskDialog.locator('select', { hasText: '未分配' }).selectOption({ label: '冒烟用户' })
   await createFromDialog('放到待办的任务')
   await expect(page.getByText('已创建 SMK-6，放在「待办」')).toBeVisible()
   await expect(page.locator('[data-column]').getByText(/放到(下个迭代|待办)的任务/)).toHaveCount(0)
   // 其他页面仍默认「待办」
   await nav(page, '待办')
-  await expect(page.getByText('放到待办的任务')).toBeVisible()
+  const assignedRow = page.locator('.task-row', { hasText: '放到待办的任务' })
+  await expect(assignedRow).toBeVisible()
+  // 待办列表要看得到指派给谁
+  await expect(assignedRow.getByText('冒烟用户', { exact: true })).toBeVisible()
+  await page.screenshot({ path: 'test-results/backlog-assignee.png' })
   await expect(page.getByText('放到下个迭代的任务')).toHaveCount(0)
   await page.getByRole('button', { name: '新建', exact: true }).click()
   await expect(target.locator('option:checked')).toHaveText('待办')
