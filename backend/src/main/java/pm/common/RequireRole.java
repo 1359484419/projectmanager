@@ -18,4 +18,7 @@ import java.lang.annotation.Target;
 public @interface RequireRole {
 
     Membership.Role value() default Membership.Role.ADMIN;
+
+    /** 管理员在“成员权限”里开放了其中任一项时，成员也可以调用。 */
+    pm.tenantadmin.MemberPermission[] orMemberWith() default {};
 }

@@ -30,11 +30,14 @@ public class TenantAdminController {
     private final UserRepository users;
     private final TenantRepository tenants;
     private final pm.audit.AuditLogger audit;
+    private final Permissions permissions;
 
     public TenantAdminController(InviteService inviteService, MemberService memberService,
                                  MembershipRepository memberships, UserRepository users,
-                                 TenantRepository tenants, pm.audit.AuditLogger audit) {
+                                 TenantRepository tenants, pm.audit.AuditLogger audit,
+                                 Permissions permissions) {
         this.audit = audit;
+        this.permissions = permissions;
         this.inviteService = inviteService;
         this.memberService = memberService;
         this.memberships = memberships;
@@ -82,6 +85,54 @@ public class TenantAdminController {
     }
 
     public record UpdateTenantRequest(String name) {
+    }
+
+    public record ChangeRoleRequest(@NotNull(message = "角色不能为空") Membership.Role role) {
+    }
+
+    /** 成员权限：管理员为“成员”开放的操作。 */
+    public record MemberPermissionsView(java.util.Set<MemberPermission> permissions) {
+    }
+
+    /** 改成员角色（仅 ADMIN）：约束见 MemberService.changeRole。 */
+    @org.springframework.web.bind.annotation.PatchMapping("/api/t/{slug}/members/{userId}")
+    @RequireRole
+    MemberView changeRole(@PathVariable String slug, @PathVariable Long userId,
+                          @RequestBody @Validated ChangeRoleRequest req) {
+        Membership m = memberService.changeRole(userId, req.role(), CurrentUser.id());
+        User u = users.findAllById(List.of(userId)).stream().findFirst().orElse(null);
+        return new MemberView(userId, u == null ? null : u.getDisplayName(), u == null ? null : u.getEmail(),
+                m.getRole());
+    }
+
+    @GetMapping("/api/t/{slug}/member-permissions")
+    @RequireRole
+    MemberPermissionsView memberPermissions(@PathVariable String slug) {
+        return new MemberPermissionsView(permissions.memberPermissions(TenantContext.require()));
+    }
+
+    /** 整体替换“成员权限”（仅 ADMIN），改动记进操作日志。 */
+    @org.springframework.web.bind.annotation.PutMapping("/api/t/{slug}/member-permissions")
+    @RequireRole
+    @Transactional
+    MemberPermissionsView updateMemberPermissions(@PathVariable String slug,
+                                                  @RequestBody MemberPermissionsView req) {
+        Tenant tenant = tenants.findById(TenantContext.require()).orElseThrow(pm.common.ApiException::notFound);
+        java.util.Set<MemberPermission> before = MemberPermission.parse(tenant.getMemberPermissions());
+        java.util.Set<MemberPermission> after = java.util.EnumSet.noneOf(MemberPermission.class);
+        if (req != null && req.permissions() != null) {
+            req.permissions().stream().filter(java.util.Objects::nonNull).forEach(after::add);
+        }
+        if (!before.equals(after)) {
+            tenant.setMemberPermissions(MemberPermission.format(after));
+            tenants.save(tenant);
+            java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+            detail.put("granted", after.stream().filter(p -> !before.contains(p)).map(Enum::name).sorted().toList());
+            detail.put("revoked", before.stream().filter(p -> !after.contains(p)).map(Enum::name).sorted().toList());
+            audit.log(null, pm.audit.AuditLogger.TENANT, "PERMISSIONS_UPDATED", tenant.getId(), tenant.getName(),
+                    detail);
+        }
+        return new MemberPermissionsView(after);
     }
 
     public record TenantView(String slug, String name) {

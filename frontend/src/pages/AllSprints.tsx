@@ -32,6 +32,7 @@ import {
 import { useT } from '../i18n'
 import { resolveProjectKey, setSelectedProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { canManageTenant } from '../state/tenantRole'
+import { useTenantAdmin } from '../state/useTenantAdmin'
 import { fmtPoints } from '../utils/points'
 import { activeSprintBlocking, bizToday, splitSprints } from '../utils/sprints'
 
@@ -291,6 +292,7 @@ export default function AllSprints() {
   // 角色来自 /api/me/tenants（与 Layout 共享缓存）：迭代 启动/关闭/删除 只对 ADMIN 显示（审查 2026-09-25 #3）
   const { data: tenants } = useMyTenants()
   const canManage = canManageTenant(tenants?.find((x) => x.slug === slug)?.role)
+  const { can } = useTenantAdmin(slug)
   // 与顶栏项目切换器共享的选中项目（localStorage 按租户记忆）
   const storedProjectKey = useSelectedProjectKey(slug)
   const projectKey = resolveProjectKey(null, storedProjectKey, projects)
@@ -373,7 +375,7 @@ export default function AllSprints() {
           </SelectWrap>
         )}
         <span style={{ flex: 1 }} />
-        {projectKey && canManage && (
+        {projectKey && can('SPRINT_CREATE') && (
           <button
             type="button"
             className="hover-card"

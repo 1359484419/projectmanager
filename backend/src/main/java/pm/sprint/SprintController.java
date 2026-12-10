@@ -57,9 +57,9 @@ public class SprintController {
                             Map<String, List<TaskBrief>> columns) {
     }
 
-    /** 新建迭代（仅 ADMIN）：自动排期的项目一般不需要手动建。 */
+    /** 新建迭代：管理员，或管理员开放了“新建迭代”时的成员。 */
     @PostMapping("/api/t/{slug}/projects/{key}/sprints")
-    @RequireRole
+    @RequireRole(orMemberWith = pm.tenantadmin.MemberPermission.SPRINT_CREATE)
     SprintService.SprintView create(@PathVariable String slug, @PathVariable String key,
                                     @RequestBody(required = false) SprintService.CreateSprintRequest req) {
         return sprintService.create(key, req);

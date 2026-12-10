@@ -17,6 +17,12 @@ import pm.tenantadmin.Membership;
 @Component
 public class RequireRoleInterceptor implements HandlerInterceptor {
 
+    private final pm.tenantadmin.Permissions permissions;
+
+    public RequireRoleInterceptor(pm.tenantadmin.Permissions permissions) {
+        this.permissions = permissions;
+    }
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (!(handler instanceof HandlerMethod method)) {
@@ -27,7 +33,8 @@ public class RequireRoleInterceptor implements HandlerInterceptor {
             return true;
         }
         Membership.Role actual = TenantContext.requireRole();
-        if (required.value() == Membership.Role.ADMIN && actual != Membership.Role.ADMIN) {
+        if (required.value() == Membership.Role.ADMIN && actual != Membership.Role.ADMIN
+                && java.util.Arrays.stream(required.orMemberWith()).noneMatch(permissions::allows)) {
             throw ApiException.forbiddenAdminOnly();
         }
         return true;

@@ -14,8 +14,11 @@ import {
   useMembers,
   useMyTenants,
   useProjects,
+  useChangeMemberRole,
+  useMemberPermissions,
   useRemoveMember,
   useRenameTenant,
+  useUpdateMemberPermissions,
   useUpdateProject,
 } from '../api/hooks'
 import { ApiError, currentUserId } from '../api/client'
@@ -32,7 +35,8 @@ import {
 } from '../components/ui'
 import { Avatar } from '../components/TaskCard'
 import { useI18n, useT } from '../i18n'
-import type { Invite, Member, Project, Role, SprintLength } from '../api/types'
+import { MEMBER_PERMISSIONS } from '../api/types'
+import type { Invite, Member, MemberPermission, Project, Role, SprintLength } from '../api/types'
 
 /** 移出成员 409 错误码 → i18n 提示 */
 function removeMemberErr(t: { cannotRemoveSelf: string; cannotRemoveLastAdmin: string }): Record<string, string> {
@@ -134,10 +138,30 @@ function MembersCard({ slug, readOnly }: { slug: string; readOnly?: boolean }) {
   const members = useMembers(slug)
   const createInvite = useCreateInvite(slug)
   const removeMember = useRemoveMember(slug)
+  const changeRole = useChangeMemberRole(slug)
   const [invite, setInvite] = useState<Invite | null>(null)
   const [role, setRole] = useState<Role>('MEMBER')
   const [removeTarget, setRemoveTarget] = useState<Member | null>(null)
   const me = currentUserId()
+
+  function handleRoleChange(m: Member, role: Role) {
+    if (role === m.role || changeRole.isPending) return
+    changeRole.mutate(
+      { userId: m.userId, role },
+      {
+        onSuccess: () => toast.show(t.roleChanged(m.displayName, role === 'ADMIN' ? t.roleAdmin : t.roleMember)),
+        onError: (err) => {
+          const known: Record<string, string> = { CANNOT_CHANGE_SELF: t.cannotChangeOwnRole, LAST_ADMIN: t.cannotDemoteLastAdmin }
+          toast.show(
+            err instanceof ApiError && err.status === 409 && known[err.code]
+              ? known[err.code]
+              : t.roleChangeFailed(apiErrorMessage(err, t)),
+            'info',
+          )
+        },
+      },
+    )
+  }
 
   function confirmRemove() {
     if (!removeTarget || removeMember.isPending) return
@@ -323,7 +347,22 @@ function MembersCard({ slug, readOnly }: { slug: string; readOnly?: boolean }) {
               >
                 {m.email}
               </span>
-              <RolePill role={m.role} />
+              {!readOnly && m.userId !== me ? (
+                <SelectWrap chevronTop={7} style={{ width: 92, flex: 'none' }}>
+                  <select
+                    value={m.role}
+                    disabled={changeRole.isPending}
+                    onChange={(e) => handleRoleChange(m, e.target.value as Role)}
+                    aria-label={t.roleSelectAria(m.displayName)}
+                    style={{ ...selStyle, height: 26, fontSize: 11.5 }}
+                  >
+                    <option value="MEMBER">{t.roleMember}</option>
+                    <option value="ADMIN">{t.roleAdmin}</option>
+                  </select>
+                </SelectWrap>
+              ) : (
+                <RolePill role={m.role} />
+              )}
               {!readOnly && m.userId !== me && (
                 <button
                   type="button"
@@ -361,6 +400,61 @@ function MembersCard({ slug, readOnly }: { slug: string; readOnly?: boolean }) {
         onConfirm={confirmRemove}
         onCancel={() => setRemoveTarget(null)}
       />
+    </div>
+  )
+}
+
+/** 成员权限：管理员勾选“成员”也能做的事，勾选即保存（对所有“成员”生效，管理员总是全部可以） */
+function MemberPermissionsCard({ slug }: { slug: string }) {
+  const t = useT()
+  const toast = useToast()
+  const perms = useMemberPermissions(slug)
+  const update = useUpdateMemberPermissions(slug)
+  const granted = perms.data?.permissions ?? []
+
+  function toggle(p: MemberPermission, on: boolean) {
+    if (update.isPending) return
+    const next = on ? [...granted, p] : granted.filter((x) => x !== p)
+    update.mutate(next, {
+      onSuccess: () => toast.show(t.memberPermissionsSaved),
+      onError: (err) => toast.show(t.memberPermissionsSaveFailed(apiErrorMessage(err, t)), 'info'),
+    })
+  }
+
+  return (
+    <div style={{ ...cardStyle, marginBottom: 16, overflow: 'hidden' }} data-testid="member-permissions">
+      <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--border-soft)' }}>
+        <span style={sectionTitleStyle}>{t.memberPermissionsTitle}</span>
+        <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 4 }}>{t.memberPermissionsHint}</div>
+      </div>
+      {perms.isError ? (
+        <div style={{ padding: '14px 16px', fontSize: 12.5, color: 'var(--type-bug)' }}>
+          {t.memberPermissionsLoadFailed(apiErrorMessage(perms.error, t))}
+        </div>
+      ) : (
+        <div style={{ padding: '6px 16px 10px' }}>
+          {MEMBER_PERMISSIONS.map((p) => (
+            <label
+              key={p}
+              style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', cursor: 'pointer' }}
+            >
+              <input
+                type="checkbox"
+                checked={granted.includes(p)}
+                disabled={!perms.data || update.isPending}
+                onChange={(e) => toggle(p, e.target.checked)}
+                style={{ marginTop: 2, accentColor: 'var(--accent)' }}
+              />
+              <span>
+                <span style={{ fontSize: 13 }}>{t.memberPermissionLabels[p]}</span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--faint)', marginTop: 2 }}>
+                  {t.memberPermissionDescs[p]}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -664,6 +758,7 @@ export default function TenantAdmin() {
           <>
             <TenantNameCard slug={slug} />
             <MembersCard slug={slug} />
+            <MemberPermissionsCard slug={slug} />
             <ProjectsCard slug={slug} />
           </>
         ) : (

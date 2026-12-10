@@ -55,9 +55,9 @@ public class EpicController {
                                     Epic.Status status) {
     }
 
-    /** 新建长期计划（仅 ADMIN）。 */
+    /** 新建长期计划：管理员，或开放了“新建、修改长期计划”时的成员。 */
     @PostMapping("/api/t/{slug}/projects/{key}/epics")
-    @RequireRole
+    @RequireRole(orMemberWith = pm.tenantadmin.MemberPermission.EPIC_EDIT)
     @Transactional
     public EpicView create(@PathVariable String slug, @PathVariable String key,
                            @RequestBody CreateEpicRequest req) {
@@ -82,9 +82,9 @@ public class EpicController {
                 .map(EpicView::from).toList();
     }
 
-    /** 修改长期计划（仅 ADMIN）。 */
+    /** 修改长期计划：同上。 */
     @PatchMapping("/api/t/{slug}/projects/{key}/epics/{id}")
-    @RequireRole
+    @RequireRole(orMemberWith = pm.tenantadmin.MemberPermission.EPIC_EDIT)
     @Transactional
     public EpicView update(@PathVariable String slug, @PathVariable String key,
                            @PathVariable Long id, @RequestBody UpdateEpicRequest req) {

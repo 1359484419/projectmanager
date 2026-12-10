@@ -13,6 +13,9 @@ public class Tenant {
 
     private Instant createdAt;
 
+    /** 为“成员”开放的操作，逗号分隔的 MemberPermission 代码。 */
+    private String memberPermissions = "CAPACITY_SELF";
+
     protected Tenant() {
     }
 
@@ -31,6 +34,14 @@ public class Tenant {
 
     public String getName() {
         return name;
+    }
+
+    public String getMemberPermissions() {
+        return memberPermissions;
+    }
+
+    public void setMemberPermissions(String memberPermissions) {
+        this.memberPermissions = memberPermissions;
     }
 
     public void setName(String name) {

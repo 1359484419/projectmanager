@@ -759,12 +759,10 @@ export default function Layout() {
     { path: 'records', label: t.navRecords, icon: 'records' },
   ]
   const navAdmin: NavItem[] = [
-    // 租户管理、操作日志只给管理员
-    ...(isAdmin
-      ? ([
-          { path: 'admin', label: t.navAdmin, icon: 'admin' },
-          { path: 'audit', label: t.audit.nav, icon: 'history' },
-        ] as NavItem[])
+    // 租户管理只给管理员；操作日志给管理员和被开放了“查看操作日志”的成员
+    ...(isAdmin ? ([{ path: 'admin', label: t.navAdmin, icon: 'admin' }] as NavItem[]) : []),
+    ...(isAdmin || tenant?.permissions?.includes('AUDIT_VIEW')
+      ? ([{ path: 'audit', label: t.audit.nav, icon: 'history' }] as NavItem[])
       : []),
     { path: 'settings', label: t.navSettings, icon: 'settings' },
   ]

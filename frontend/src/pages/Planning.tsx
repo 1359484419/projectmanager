@@ -28,6 +28,7 @@ import CapacityBar from '../components/CapacityBar'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import CreateSprintDialog from '../components/CreateSprintDialog'
 import { useTenantAdmin } from '../state/useTenantAdmin'
+import { currentUserId } from '../api/client'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { Icon } from '../components/icons'
 import { SelectWrap, btnPrimary, btnSecondary, cardStyle, pageTitleStyle, selStyle, useToast } from '../components/ui'
@@ -137,6 +138,10 @@ function DraggableTask({
 /** 成员容量卡（每人 assigned/capacity，行内编辑 override） */
 function SprintCapacity({ slug, sprintId, title }: { slug: string; sprintId: number; title: string }) {
   const t = useT()
+  // 管理员能改所有人；成员在开放了“修改自己的容量”时只能改自己
+  const { isAdmin, can } = useTenantAdmin(slug)
+  const me = currentUserId()
+  const editable = (userId: number) => isAdmin || (userId === me && can('CAPACITY_SELF'))
   const { data: entries, isLoading, isError } = useCapacity(slug, sprintId)
   const setCapacity = useSetCapacity(slug, sprintId)
   const toast = useToast()
@@ -163,7 +168,7 @@ function SprintCapacity({ slug, sprintId, title }: { slug: string; sprintId: num
             name={e.displayName}
             assigned={e.assignedPoints}
             capacity={e.capacity}
-            onCapacityChange={(capacity) =>
+            onCapacityChange={!editable(e.userId) ? undefined : (capacity) =>
               setCapacity.mutate(
                 { userId: e.userId, capacity },
                 {
@@ -313,7 +318,7 @@ export default function Planning() {
   const updateTask = useUpdateTask(slug)
   const toast = useToast()
   const t = useT()
-  const { isAdmin } = useTenantAdmin(slug)
+  const { can } = useTenantAdmin(slug)
 
   const [activeTask, setActiveTask] = useState<TaskBrief | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
@@ -462,7 +467,7 @@ export default function Planning() {
               ) : planSprints.length === 0 ? (
                 <div style={{ ...panelStyle, justifyContent: 'center', alignItems: 'center', flex: 1, minHeight: 160, gap: 4 }}>
                   <div style={emptyHintStyle}>{t.noSprintPlanning}</div>
-                  {isAdmin ? (
+                  {can('SPRINT_CREATE') ? (
                     <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
                       <Icon name="plus" size={14} />
                       {t.createSprint}

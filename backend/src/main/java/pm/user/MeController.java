@@ -24,16 +24,20 @@ public class MeController {
     private final TenantRepository tenants;
     private final UserRepository users;
     private final AuthService auth;
+    private final pm.tenantadmin.Permissions permissions;
 
     public MeController(MembershipRepository memberships, TenantRepository tenants,
-                        UserRepository users, AuthService auth) {
+                        UserRepository users, AuthService auth, pm.tenantadmin.Permissions permissions) {
+        this.permissions = permissions;
         this.memberships = memberships;
         this.tenants = tenants;
         this.users = users;
         this.auth = auth;
     }
 
-    public record TenantView(String slug, String name, String role) {
+    /** permissions = 当前用户在该租户实际能做的可配置操作（管理员为全部）。 */
+    public record TenantView(String slug, String name, String role,
+                             java.util.Set<pm.tenantadmin.MemberPermission> permissions) {
     }
 
     public record ProfileView(Long id, String email, String displayName) {
@@ -51,7 +55,8 @@ public class MeController {
         return memberships.findByUserId(userId).stream()
                 .map(m -> {
                     var tenant = tenants.findById(m.getTenantId()).orElseThrow();
-                    return new TenantView(tenant.getSlug(), tenant.getName(), m.getRole().name());
+                    return new TenantView(tenant.getSlug(), tenant.getName(), m.getRole().name(),
+                            permissions.effective(tenant.getId(), m.getRole()));
                 })
                 .toList();
     }

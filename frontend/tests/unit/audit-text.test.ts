@@ -50,3 +50,14 @@ test('英文版同样可读，未知动作有兜底且中文里没有英文', ()
   const joined = log({ targetType: 'MEMBER', action: 'JOINED', detail: { role: 'MEMBER', invitedBy: '李四' } })
   assert.equal(auditText(joined, zh), '通过 李四 的邀请加入了团队（成员）')
 })
+
+test('改角色和成员权限：写明前后变化，权限用中文名', () => {
+  const role = log({ targetType: 'MEMBER', action: 'ROLE_CHANGED', targetName: '李四',
+    detail: { changes: { role: { from: 'MEMBER', to: 'ADMIN' } } } })
+  assert.equal(auditText(role, zh), '把「李四」的角色从成员改为管理员')
+  const perms = log({ targetType: 'TENANT', action: 'PERMISSIONS_UPDATED', targetName: '示例团队',
+    detail: { granted: ['AUDIT_VIEW', 'SPRINT_CREATE'], revoked: ['CAPACITY_SELF'] } })
+  assert.equal(auditText(perms, zh), '给成员开放了：查看操作日志、新建迭代；收回了成员的：修改自己的容量')
+  assert.equal(auditText({ ...perms, detail: { granted: [], revoked: ['EPIC_EDIT'] } }, zh),
+    '收回了成员的：新建、修改长期计划')
+})

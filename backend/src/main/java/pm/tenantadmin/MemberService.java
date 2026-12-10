@@ -69,4 +69,38 @@ public class MemberService {
                 users.displayNames(java.util.List.of(targetUserId)).get(targetUserId),
                 java.util.Map.of("role", target.getRole().name(), "unassigned", unassigned));
     }
+
+    /**
+     * 改成员角色（仅 ADMIN）。不能改自己（409 CANNOT_CHANGE_SELF，防止把自己降级后进不了管理页），
+     * 不能把最后一个管理员降为成员（409 LAST_ADMIN）。
+     */
+    @Transactional
+    public Membership changeRole(Long targetUserId, Membership.Role role, Long actorUserId) {
+        if (TenantContext.requireRole() != Membership.Role.ADMIN) {
+            throw ApiException.forbiddenAdminOnly();
+        }
+        if (role == null) {
+            throw ApiException.badRequest("VALIDATION", "角色不能为空");
+        }
+        long tenantId = TenantContext.require();
+        Membership target = memberships.findByUserIdAndTenantId(targetUserId, tenantId)
+                .orElseThrow(ApiException::notFound);
+        if (targetUserId.equals(actorUserId)) {
+            throw ApiException.conflict("CANNOT_CHANGE_SELF", "不能修改自己的角色");
+        }
+        Membership.Role old = target.getRole();
+        if (old == role) {
+            return target;
+        }
+        if (old == Membership.Role.ADMIN
+                && memberships.countByTenantIdAndRole(tenantId, Membership.Role.ADMIN) <= 1) {
+            throw ApiException.conflict("LAST_ADMIN", "cannot demote the last admin of the tenant");
+        }
+        target.setRole(role);
+        memberships.save(target);
+        audit.log(null, pm.audit.AuditLogger.MEMBER, "ROLE_CHANGED", targetUserId,
+                users.displayNames(java.util.List.of(targetUserId)).get(targetUserId),
+                new pm.audit.Changes().add("role", old, role).toDetail());
+        return target;
+    }
 }

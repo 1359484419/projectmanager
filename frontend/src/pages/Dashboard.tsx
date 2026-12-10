@@ -319,7 +319,7 @@ export default function Dashboard() {
   const dashboard = useDashboard(slug, projectKey)
   const [assigneeFilter] = useAssigneeFilter()
   const t = useT()
-  const { isAdmin } = useTenantAdmin(slug)
+  const { can } = useTenantAdmin(slug)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   // 「去创建迭代」直接弹新建迭代对话框（以前跳到无法建迭代的规划页）
   const [createSprintOpen, setCreateSprintOpen] = useState(false)
@@ -379,7 +379,7 @@ export default function Dashboard() {
           }}
         >
           <p style={{ fontSize: 13, marginBottom: 14 }}>{t.noActiveSprint}</p>
-          {isAdmin ? (
+          {can('SPRINT_CREATE') ? (
             <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
               {t.goCreateSprint}
             </button>

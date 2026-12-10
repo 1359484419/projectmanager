@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/** 操作日志：仅管理员可看（谁在何时改了迭代 / 长期计划 / 项目 / 成员）。 */
+/** 操作日志：管理员可看；管理员开放了“查看操作日志”时成员也可看。 */
 @RestController
 public class AuditController {
 
@@ -42,7 +42,7 @@ public class AuditController {
     }
 
     @GetMapping("/api/t/{slug}/audit-logs")
-    @pm.common.RequireRole
+    @pm.common.RequireRole(orMemberWith = pm.tenantadmin.MemberPermission.AUDIT_VIEW)
     @Transactional(readOnly = true)
     public List<AuditView> list(@PathVariable String slug,
                                 @RequestParam(required = false) String project,

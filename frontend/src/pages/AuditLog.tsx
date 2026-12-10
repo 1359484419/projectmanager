@@ -66,12 +66,13 @@ export default function AuditLogPage() {
   const t = useT()
   const { data: projects } = useProjects(slug)
   const [projectKey, setProjectKey] = useState('')
-  const { isAdmin, loaded } = useTenantAdmin(slug)
-  // 只给管理员：角色加载完之前不请求，成员从地址栏打开时回到概览
-  const logs = useAuditLogs(slug, projectKey, isAdmin)
+  const { can, loaded } = useTenantAdmin(slug)
+  const allowed = can('AUDIT_VIEW')
+  // 管理员，或开放了“查看操作日志”的成员：权限加载完之前不请求，没有权限时回到概览
+  const logs = useAuditLogs(slug, projectKey, allowed)
   const rows = logs.data?.pages.flat() ?? []
   const keyById = new Map((projects ?? []).map((p) => [p.id, p.key]))
-  if (loaded && !isAdmin) return <Navigate to={`/t/${slug}/dashboard`} replace />
+  if (loaded && !allowed) return <Navigate to={`/t/${slug}/dashboard`} replace />
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>

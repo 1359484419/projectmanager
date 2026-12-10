@@ -5,6 +5,7 @@ import { useToast } from '../components/ui'
 import { useT } from '../i18n'
 import type {
   AuditLog,
+  MemberPermission,
   ApiToken,
   Board,
   Burndown,
@@ -27,6 +28,7 @@ import type {
   NotificationList,
   Project,
   ProjectProgress,
+  Role,
   SprintResult,
   Roadmap,
   Sprint,
@@ -71,6 +73,7 @@ export const qk = {
   dueRecords: (slug: string) => [slug, 'records', 'due'] as const,
   taskImages: (slug: string, taskId: number) => [slug, 'tasks', taskId, 'images'] as const,
   auditLogs: (slug: string, projectKey: string) => [slug, 'audit-logs', projectKey] as const,
+  memberPermissions: (slug: string) => [slug, 'member-permissions'] as const,
 }
 
 const t = (slug: string) => `/api/t/${slug}`
@@ -545,6 +548,50 @@ export function useRemoveMember(slug: string) {
   return useMutation({
     mutationFn: (userId: number) => api<void>(`${t(slug)}/members/${userId}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: [slug] }),
+  })
+}
+
+/** 改成员角色（仅 ADMIN）；成功后刷新成员列表与本人权限 */
+export function useChangeMemberRole(slug: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, role }: { userId: number; role: Role }) =>
+      api<Member>(`${t(slug)}/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.members(slug) })
+      qc.invalidateQueries({ queryKey: qk.myTenants })
+    },
+  })
+}
+
+/** 成员权限：管理员为“成员”开放的操作（仅 ADMIN 可读写） */
+export function useMemberPermissions(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: qk.memberPermissions(slug),
+    enabled,
+    queryFn: () => api<{ permissions: MemberPermission[] }>(`${t(slug)}/member-permissions`),
+  })
+}
+
+export function useUpdateMemberPermissions(slug: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (permissions: MemberPermission[]) =>
+      api<{ permissions: MemberPermission[] }>(`${t(slug)}/member-permissions`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissions }),
+      }),
+    // 勾选立即生效（乐观更新），失败时恢复原样
+    onMutate: async (permissions) => {
+      await qc.cancelQueries({ queryKey: qk.memberPermissions(slug) })
+      const previous = qc.getQueryData<{ permissions: MemberPermission[] }>(qk.memberPermissions(slug))
+      qc.setQueryData(qk.memberPermissions(slug), { permissions })
+      return { previous }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData(qk.memberPermissions(slug), ctx.previous)
+    },
+    onSuccess: (data) => qc.setQueryData(qk.memberPermissions(slug), data),
   })
 }
 

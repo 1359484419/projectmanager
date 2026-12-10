@@ -17,10 +17,17 @@ export interface TokenPair {
   refreshToken: string
 }
 
+/** 管理员可以开放给“成员”的操作（管理员本身总是全部拥有） */
+export type MemberPermission = 'SPRINT_CREATE' | 'EPIC_EDIT' | 'AUDIT_VIEW' | 'CAPACITY_SELF'
+
+export const MEMBER_PERMISSIONS: MemberPermission[] = ['SPRINT_CREATE', 'EPIC_EDIT', 'AUDIT_VIEW', 'CAPACITY_SELF']
+
 export interface MyTenant {
   slug: string
   name: string
   role: Role
+  /** 当前用户在该租户实际能做的可配置操作；旧后端没有该字段 */
+  permissions?: MemberPermission[]
 }
 
 // ---------- 项目 ----------

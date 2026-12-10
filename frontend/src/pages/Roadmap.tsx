@@ -390,8 +390,9 @@ export default function Roadmap() {
   const [editingEpic, setEditingEpic] = useState<RoadmapEpic | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const t = useT()
-  // 长期计划的新建、修改、删除只给管理员
-  const { isAdmin } = useTenantAdmin(slug)
+  // 长期计划的新建、修改：管理员，或开放了“新建、修改长期计划”的成员；删除只给管理员（对话框内判断）
+  const { can } = useTenantAdmin(slug)
+  const canEdit = can('EPIC_EDIT')
 
   if (projects.isLoading || (projectKey && (roadmap.isLoading || progress.isLoading))) {
     return <RoadmapSkeleton />
@@ -419,7 +420,7 @@ export default function Roadmap() {
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
         <h1 style={pageTitleStyle}>{t.roadmap}</h1>
         <span style={{ flex: 1 }} />
-        {isAdmin && (
+        {canEdit && (
           <button
             type="button"
             onClick={() => setDialogOpen(true)}
@@ -497,7 +498,7 @@ export default function Roadmap() {
                     epic={epic}
                     projectKey={projectKey}
                     onTaskClick={setDrawerTask}
-                    onEdit={isAdmin ? () => setEditingEpic(epic) : undefined}
+                    onEdit={canEdit ? () => setEditingEpic(epic) : undefined}
                   />
                 ))}
               </div>

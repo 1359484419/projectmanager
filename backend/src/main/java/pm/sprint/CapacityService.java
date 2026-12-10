@@ -34,11 +34,14 @@ public class CapacityService {
     private final UserRepository users;
     private final TaskRepository tasks;
     private final pm.audit.AuditLogger audit;
+    private final pm.tenantadmin.Permissions permissions;
 
     public CapacityService(SprintService sprintService, CapacityOverrideRepository overrides,
                            MembershipRepository memberships, UserRepository users,
-                           TaskRepository tasks, pm.audit.AuditLogger audit) {
+                           TaskRepository tasks, pm.audit.AuditLogger audit,
+                           pm.tenantadmin.Permissions permissions) {
         this.audit = audit;
+        this.permissions = permissions;
         this.sprintService = sprintService;
         this.overrides = overrides;
         this.memberships = memberships;
@@ -83,7 +86,8 @@ public class CapacityService {
     public CapacityRow upsertOverride(Long sprintId, Long userId, int capacity) {
         Sprint sprint = sprintService.requireById(sprintId); // 归属校验（跨租户 404）
         if (TenantContext.requireRole() != Membership.Role.ADMIN
-                && (userId == null || userId != CurrentUser.id())) {
+                && (userId == null || userId != CurrentUser.id()
+                    || !permissions.allows(pm.tenantadmin.MemberPermission.CAPACITY_SELF))) {
             throw ApiException.forbiddenAdminOnly();
         }
         if (memberships.findByUserIdAndTenantId(userId, TenantContext.require()).isEmpty()) {

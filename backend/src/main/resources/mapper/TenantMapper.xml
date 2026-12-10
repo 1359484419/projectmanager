@@ -5,7 +5,7 @@
 <mapper namespace="pm.tenantadmin.TenantRepository">
 
     <sql id="columns">
-        id, slug, name, created_at
+        id, slug, name, created_at, member_permissions
     </sql>
 
     <select id="findById" resultType="pm.tenantadmin.Tenant">
@@ -32,7 +32,8 @@
     <update id="update">
         UPDATE tenants
         SET slug = #{slug},
-            name = #{name}
+            name = #{name},
+            member_permissions = #{memberPermissions}
         WHERE id = #{id}
     </update>
 

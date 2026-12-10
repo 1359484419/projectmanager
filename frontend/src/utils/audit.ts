@@ -86,6 +86,14 @@ export function auditText(log: AuditLog, t: Translations): string {
       return a.memberJoined(roleText(d.role, t), d.invitedBy ? str(d.invitedBy) : null)
     case 'MEMBER.REMOVED':
       return a.memberRemoved(name || a.system, num(d.unassigned))
+    case 'MEMBER.ROLE_CHANGED': {
+      const c = ((d.changes ?? {}) as Record<string, { from?: string; to?: string }>).role ?? {}
+      return a.roleChanged(name || a.system, roleText(c.from, t), roleText(c.to, t))
+    }
+    case 'TENANT.PERMISSIONS_UPDATED': {
+      const label = (v: unknown) => names(v).map((p) => t.memberPermissionLabels[p] ?? p).join(a.listSep)
+      return a.permissionsUpdated(label(d.granted), label(d.revoked))
+    }
     case 'TENANT.UPDATED':
       return a.tenantUpdated(changesText(d, t))
     default:
