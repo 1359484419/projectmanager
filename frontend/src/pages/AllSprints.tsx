@@ -373,7 +373,7 @@ export default function AllSprints() {
           </SelectWrap>
         )}
         <span style={{ flex: 1 }} />
-        {projectKey && (
+        {projectKey && canManage && (
           <button
             type="button"
             className="hover-card"

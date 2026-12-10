@@ -759,8 +759,13 @@ export default function Layout() {
     { path: 'records', label: t.navRecords, icon: 'records' },
   ]
   const navAdmin: NavItem[] = [
-    { path: 'admin', label: t.navAdmin, icon: 'admin' },
-    { path: 'audit', label: t.audit.nav, icon: 'history' },
+    // 租户管理、操作日志只给管理员
+    ...(isAdmin
+      ? ([
+          { path: 'admin', label: t.navAdmin, icon: 'admin' },
+          { path: 'audit', label: t.audit.nav, icon: 'history' },
+        ] as NavItem[])
+      : []),
     { path: 'settings', label: t.navSettings, icon: 'settings' },
   ]
 

@@ -6,7 +6,7 @@
 // 视觉真源：docs/design/mock/markup.html（ADMIN 节）+ logic.jsx（rotateToggle）。
 import { apiErrorMessage } from '../api/errors'
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, Navigate } from 'react-router-dom'
 import {
   useCreateInvite,
   useCreateProject,
@@ -654,6 +654,8 @@ export default function TenantAdmin() {
   const role = tenants.data?.find((tn) => tn.slug === slug)?.role
   // 角色未知（列表加载中）按 MEMBER 渲染（fail-closed），加载完成后再显示管理控件
   const admin = canManageTenant(role)
+  // 只给管理员：成员从地址栏打开时回到概览
+  if (tenants.data && !admin) return <Navigate to={`/t/${slug}/dashboard`} replace />
   return (
     <div className="page-scroll" style={{ flex: 1, overflowY: 'auto', padding: '20px 24px 40px' }}>
       <div style={{ maxWidth: 820 }}>

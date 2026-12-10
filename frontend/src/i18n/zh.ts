@@ -273,6 +273,7 @@ const zh = {
   dashboardLoadFailed: (msg: string) => `概览加载失败：${msg}`,
   projectListLoadFailed: (msg: string) => `项目列表加载失败：${msg}`,
   noActiveSprint: '当前没有进行中的迭代。',
+  askAdminForSprint: '需要新建迭代时，请联系管理员。',
   goCreateSprint: '去创建迭代',
 
   // ---- AllSprints ----

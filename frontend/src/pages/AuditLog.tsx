@@ -1,11 +1,12 @@
 // 操作日志页：迭代 / 长期计划 / 项目 / 成员 / 团队设置的改动，谁在何时做了什么（全员可看）
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
 import { useAuditLogs, useProjects } from '../api/hooks'
 import type { AuditLog } from '../api/types'
 import { Avatar } from '../components/TaskCard'
 import { SelectWrap, btnSecondary, cardStyle, pageTitleStyle, selStyle } from '../components/ui'
 import { useT } from '../i18n'
+import { useTenantAdmin } from '../state/useTenantAdmin'
 import { auditActor, auditText } from '../utils/audit'
 
 function formatTime(iso: string): string {
@@ -65,9 +66,12 @@ export default function AuditLogPage() {
   const t = useT()
   const { data: projects } = useProjects(slug)
   const [projectKey, setProjectKey] = useState('')
-  const logs = useAuditLogs(slug, projectKey)
+  const { isAdmin, loaded } = useTenantAdmin(slug)
+  // 只给管理员：角色加载完之前不请求，成员从地址栏打开时回到概览
+  const logs = useAuditLogs(slug, projectKey, isAdmin)
   const rows = logs.data?.pages.flat() ?? []
   const keyById = new Map((projects ?? []).map((p) => [p.id, p.key]))
+  if (loaded && !isAdmin) return <Navigate to={`/t/${slug}/dashboard`} replace />
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>

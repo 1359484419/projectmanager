@@ -273,6 +273,7 @@ const en: typeof import('./zh').default = {
   dashboardLoadFailed: (msg: string) => `Dashboard load failed: ${msg}`,
   projectListLoadFailed: (msg: string) => `Project list load failed: ${msg}`,
   noActiveSprint: 'No active Sprint.',
+  askAdminForSprint: 'Ask an admin to create a Sprint.',
   goCreateSprint: 'Create Sprint',
 
   // ---- AllSprints ----

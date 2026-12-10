@@ -79,13 +79,13 @@ curl http://<IP>:8080/api/health                    # {"status":"ok"}
 - **`MapperTenantGuardTest` 是兜底架构测试**：扫描全部 Mapper XML，凡 `<select|update|delete>` 涉及租户表却不含 `tenant_id` 就失败。确属跨租户的语句在语句内或紧邻前加 `<!-- tenant-guard-exempt: 理由 -->`。**新增租户表时必须把表名加进该测试的 `TENANT_TABLES`**，否则守卫对它无效。全局表只有 `users/tenants/refresh_tokens`。
 - 租户内实体继承 `TenantEntity`；INSERT 由 Mapper 显式写入 tenant_id（实体已有值优先，否则 `TenantContext.require()`）。
 - 无 HTTP 上下文的线程（`SprintRotationJob`：每日 00:05 + 应用启动后各跑一次）要逐项目手动 `TenantContext.set(...)` 并在 finally 清理。
-- 角色校验约定（权限矩阵 harness）：管理动作在控制器方法上标 `@RequireRole`（`pm.common`，默认 ADMIN），`RequireRoleInterceptor` 在 `TenantInterceptor` 之后统一校验，角色不足一律 **403** `{code:"FORBIDDEN", message:"仅管理员可操作"}`（`ApiException.forbiddenAdminOnly()`；Service 内的兜底判定也抛它）。跨租户/非成员仍是 404。矩阵：迭代 start/close/delete、Epic delete、项目 create/update/delete、邀请/移除成员/租户改名 = ADMIN；任务/评论/子任务/Epic 创建编辑、迭代创建 = 全员；删除任务 = 创建者或 ADMIN（`TaskService.delete` 判）；容量覆盖 = ADMIN 或本人（`CapacityService` 判）。**新增 `/api/t/**` 写端点必须二选一**：标 `@RequireRole`，或加进 `WritePermissionMatrixTest.ALL_MEMBERS_WRITABLE` 白名单，否则架构测试失败。
+- 角色校验约定（权限矩阵 harness）：管理动作在控制器方法上标 `@RequireRole`（`pm.common`，默认 ADMIN），`RequireRoleInterceptor` 在 `TenantInterceptor` 之后统一校验，角色不足一律 **403** `{code:"FORBIDDEN", message:"仅管理员可操作"}`（`ApiException.forbiddenAdminOnly()`；Service 内的兜底判定也抛它）。跨租户/非成员仍是 404。矩阵：迭代 create/start/close/delete、Epic create/update/delete、项目 create/update/delete、邀请/移除成员/租户改名、读操作日志 = ADMIN；任务/评论/子任务 = 全员；删除任务 = 创建者或 ADMIN（`TaskService.delete` 判）；容量覆盖 = ADMIN 或本人（`CapacityService` 判）。**新增 `/api/t/**` 写端点必须二选一**：标 `@RequireRole`，或加进 `WritePermissionMatrixTest.ALL_MEMBERS_WRITABLE` 白名单，否则架构测试失败。
 
 ### 操作日志（管理操作留痕 harness）
 
 - 迭代 / 长期计划 / 项目 / 成员和邀请 / 租户设置的写操作，一律经 `pm.audit.AuditLogger.log(...)` 写 `audit_logs`（V19），业务代码不直接写表；任务变更仍走 `ActivityRecorder` → `activities`。操作人取当前登录用户，定时任务等无登录上下文记为系统（`actor_id` NULL、`source` SYSTEM）；没有租户上下文的场景（接受邀请）用 `logAs` 显式给租户。
 - `detail` 是给页面渲染的结构化 JSON（字段改动用 `pm.audit.Changes` → `{"changes":{字段:{from,to}}}`，长文本只记改过），前端 `utils/audit.ts::auditText` 按 `targetType.action` 翻译成句子；**新增动作要同时加文案和单测**（`tests/unit/audit-text.test.ts`），否则界面显示“做了一项操作”。
-- 全员可看：`GET /api/t/{slug}/audit-logs?project=&before=&limit=`（最新在前，按 id 翻页），页面「操作日志」。`sprints.created_by` 记手动创建人，「所有迭代」卡片显示“某某 创建 / 自动排期”。
+- 仅 ADMIN 可看：`GET /api/t/{slug}/audit-logs?project=&before=&limit=`（最新在前，按 id 翻页），页面「操作日志」。前端「租户管理」「操作日志」只对 ADMIN 显示（`state/useTenantAdmin.ts`），成员从地址栏打开会回到概览；新建迭代、新建/编辑长期计划的入口也只对 ADMIN 显示。`sprints.created_by` 记手动创建人，「所有迭代」卡片显示“某某 创建 / 自动排期”。
 - 自动排期项目里手动新建迭代时，日期重叠的空自动迭代会让位（删除并留痕）；轮转时过了开始日还没启动的空自动迭代不再启动，被启动的计划迭代开始日对齐到实际开始那天。
 
 ### 认证

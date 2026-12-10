@@ -57,7 +57,9 @@ public class SprintController {
                             Map<String, List<TaskBrief>> columns) {
     }
 
+    /** 新建迭代（仅 ADMIN）：自动排期的项目一般不需要手动建。 */
     @PostMapping("/api/t/{slug}/projects/{key}/sprints")
+    @RequireRole
     SprintService.SprintView create(@PathVariable String slug, @PathVariable String key,
                                     @RequestBody(required = false) SprintService.CreateSprintRequest req) {
         return sprintService.create(key, req);

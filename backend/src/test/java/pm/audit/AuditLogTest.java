@@ -178,20 +178,20 @@ class AuditLogTest extends IntegrationTest {
     }
 
     @Test
-    void managementActions_areLogged_visibleToMembers_andTenantIsolated() {
+    void managementActions_areLogged_andTenantIsolated() {
         String memberToken = fx.addMemberToA();
         call(HttpMethod.POST, "/projects", Map.of("key", "PM", "name", "demo", "autoRotate", false));
         call(HttpMethod.PATCH, "/projects/PM", Map.of("name", "改名后"));
         Map sprint = call(HttpMethod.POST, "/projects/PM/sprints", Map.of("name", "冲刺"));
         call(HttpMethod.POST, "/sprints/" + sprint.get("id") + "/start", null);
         call(HttpMethod.POST, "/sprints/" + sprint.get("id") + "/close", Map.of("unfinished", "BACKLOG"));
-        Map epic = call(memberToken, HttpMethod.POST, "/projects/PM/epics", Map.of("name", "大目标"));
-        call(memberToken, HttpMethod.PATCH, "/projects/PM/epics/" + epic.get("id"),
+        Map epic = call(HttpMethod.POST, "/projects/PM/epics", Map.of("name", "大目标"));
+        call(HttpMethod.PATCH, "/projects/PM/epics/" + epic.get("id"),
                 Map.of("status", "DONE", "description", "长文本不入日志"));
         call(HttpMethod.DELETE, "/projects/PM/epics/" + epic.get("id"), null);
         call(HttpMethod.PATCH, "", Map.of("name", "新租户名"));
 
-        List<Map> all = logs(memberToken, fx.slugA, "");
+        List<Map> all = logs(fx.adminTokenA, fx.slugA, "");
         String admin = adminName();
         assertThat(find(all, "PROJECT", "CREATED").get("actorName")).isEqualTo(admin);
         assertThat((Map) ((Map) find(all, "PROJECT", "UPDATED").get("detail")).get("changes"))
@@ -199,7 +199,7 @@ class AuditLogTest extends IntegrationTest {
         assertThat(find(all, "SPRINT", "STARTED").get("actorName")).isEqualTo(admin);
         assertThat((Map) find(all, "SPRINT", "CLOSED").get("detail")).containsEntry("automatic", false);
         Map epicUpdated = find(all, "EPIC", "UPDATED");
-        assertThat(epicUpdated.get("actorName")).isNotEqualTo(admin).isNotNull();
+        assertThat(epicUpdated.get("actorName")).isEqualTo(admin);
         Map changes = (Map) ((Map) epicUpdated.get("detail")).get("changes");
         assertThat(changes).containsOnlyKeys("status", "description");
         assertThat((Map) changes.get("description")).isEmpty();

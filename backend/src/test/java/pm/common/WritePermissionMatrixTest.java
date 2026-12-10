@@ -38,11 +38,7 @@ class WritePermissionMatrixTest {
             "POST /api/t/{slug}/tasks/{taskId}/images",
             "POST /api/t/{slug}/subtasks/{subtaskId}/images",
             "DELETE /api/t/{slug}/subtask-images/{imageId}",
-            // Epic：创建与编辑全员，删除 ADMIN（标注）
-            "POST /api/t/{slug}/projects/{key}/epics",
-            "PATCH /api/t/{slug}/projects/{key}/epics/{id}",
-            // 迭代：创建全员；start/close/delete ADMIN（标注）
-            "POST /api/t/{slug}/projects/{key}/sprints",
+            // Epic 新建/修改/删除、迭代新建/开始/关闭/删除：均 ADMIN（标注）
             // 容量覆盖：ADMIN 或本人（CapacityService.upsertOverride 判，他人 → 403）
             "PUT /api/t/{slug}/sprints/{id}/capacity/{userId}",
             // 个人资源：只作用于当前用户自己的数据

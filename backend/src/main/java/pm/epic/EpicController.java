@@ -55,7 +55,9 @@ public class EpicController {
                                     Epic.Status status) {
     }
 
+    /** 新建长期计划（仅 ADMIN）。 */
     @PostMapping("/api/t/{slug}/projects/{key}/epics")
+    @RequireRole
     @Transactional
     public EpicView create(@PathVariable String slug, @PathVariable String key,
                            @RequestBody CreateEpicRequest req) {
@@ -80,7 +82,9 @@ public class EpicController {
                 .map(EpicView::from).toList();
     }
 
+    /** 修改长期计划（仅 ADMIN）。 */
     @PatchMapping("/api/t/{slug}/projects/{key}/epics/{id}")
+    @RequireRole
     @Transactional
     public EpicView update(@PathVariable String slug, @PathVariable String key,
                            @PathVariable Long id, @RequestBody UpdateEpicRequest req) {

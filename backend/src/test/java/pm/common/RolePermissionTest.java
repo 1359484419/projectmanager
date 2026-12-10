@@ -61,17 +61,24 @@ class RolePermissionTest extends IntegrationTest {
     }
 
     @Test
-    void member_canCreateSprint_andCreateEditEpic_butNotDeleteEpic() {
-        assertThat(fx.exchange(member, HttpMethod.POST, base + "/projects/PM/sprints", Map.of())
-                .getStatusCode().value()).isEqualTo(200);
-        ResponseEntity<Map> created = fx.exchange(member, HttpMethod.POST,
-                base + "/projects/PM/epics", Map.of("name", "成员建的"));
-        assertThat(created.getStatusCode().value()).isEqualTo(200);
-        assertThat(fx.exchange(member, HttpMethod.PATCH, base + "/projects/PM/epics/" + epicId,
-                Map.of("name", "成员改的")).getStatusCode().value()).isEqualTo(200);
+    void member_cannotCreateSprint_orCreateEditDeleteEpic_orReadAuditLog_403() {
+        assertForbidden(fx.exchange(member, HttpMethod.POST, base + "/projects/PM/sprints", Map.of()));
+        assertForbidden(fx.exchange(member, HttpMethod.POST, base + "/projects/PM/epics", Map.of("name", "成员建的")));
+        assertForbidden(fx.exchange(member, HttpMethod.PATCH, base + "/projects/PM/epics/" + epicId,
+                Map.of("name", "成员改的")));
         assertForbidden(fx.exchange(member, HttpMethod.DELETE, base + "/projects/PM/epics/" + epicId, null));
+        assertForbidden(fx.exchange(member, HttpMethod.GET, base + "/audit-logs", null));
+        // 成员仍能看迭代和长期计划
+        assertThat(fx.getList(member, base + "/projects/PM/sprints").getStatusCode().value()).isEqualTo(200);
+        assertThat(fx.getList(member, base + "/projects/PM/epics").getStatusCode().value()).isEqualTo(200);
+        // 管理员照常
+        assertThat(fx.exchange(fx.adminTokenA, HttpMethod.POST, base + "/projects/PM/sprints", Map.of())
+                .getStatusCode().value()).isEqualTo(200);
+        assertThat(fx.exchange(fx.adminTokenA, HttpMethod.PATCH, base + "/projects/PM/epics/" + epicId,
+                Map.of("name", "管理员改的")).getStatusCode().value()).isEqualTo(200);
         assertThat(fx.exchange(fx.adminTokenA, HttpMethod.DELETE, base + "/projects/PM/epics/" + epicId, null)
                 .getStatusCode().value()).isEqualTo(204);
+        assertThat(fx.getList(fx.adminTokenA, base + "/audit-logs").getStatusCode().value()).isEqualTo(200);
     }
 
     @Test

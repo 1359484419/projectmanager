@@ -653,8 +653,9 @@ export async function fetchImageUrl(slug: string, imageId: number): Promise<stri
 export const AUDIT_PAGE_SIZE = 50
 
 /** 操作日志：最新在前，按 id 往前翻页。projectKey 为空 = 全部。 */
-export function useAuditLogs(slug: string, projectKey: string) {
+export function useAuditLogs(slug: string, projectKey: string, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: qk.auditLogs(slug, projectKey),
     initialPageParam: null as number | null,
     queryFn: ({ pageParam }) => {

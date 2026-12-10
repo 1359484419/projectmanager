@@ -27,6 +27,7 @@ import TaskDrawer from '../components/TaskDrawer'
 import CapacityBar from '../components/CapacityBar'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import CreateSprintDialog from '../components/CreateSprintDialog'
+import { useTenantAdmin } from '../state/useTenantAdmin'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { Icon } from '../components/icons'
 import { SelectWrap, btnPrimary, btnSecondary, cardStyle, pageTitleStyle, selStyle, useToast } from '../components/ui'
@@ -312,6 +313,7 @@ export default function Planning() {
   const updateTask = useUpdateTask(slug)
   const toast = useToast()
   const t = useT()
+  const { isAdmin } = useTenantAdmin(slug)
 
   const [activeTask, setActiveTask] = useState<TaskBrief | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
@@ -460,10 +462,14 @@ export default function Planning() {
               ) : planSprints.length === 0 ? (
                 <div style={{ ...panelStyle, justifyContent: 'center', alignItems: 'center', flex: 1, minHeight: 160, gap: 4 }}>
                   <div style={emptyHintStyle}>{t.noSprintPlanning}</div>
-                  <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
-                    <Icon name="plus" size={14} />
-                    {t.createSprint}
-                  </button>
+                  {isAdmin ? (
+                    <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
+                      <Icon name="plus" size={14} />
+                      {t.createSprint}
+                    </button>
+                  ) : (
+                    <div style={emptyHintStyle}>{t.askAdminForSprint}</div>
+                  )}
                 </div>
               ) : (
                 planSprints.map((s) => (

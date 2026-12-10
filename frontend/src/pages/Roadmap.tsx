@@ -37,6 +37,7 @@ import {
 } from '../components/ui'
 import { resolveProjectKey, useSelectedProjectKey } from '../state/selectedProject'
 import { canManageTenant } from '../state/tenantRole'
+import { useTenantAdmin } from '../state/useTenantAdmin'
 import { useT } from '../i18n'
 
 /** 当前及后续 3 个季度选项，如 "2026-Q3" */
@@ -389,6 +390,8 @@ export default function Roadmap() {
   const [editingEpic, setEditingEpic] = useState<RoadmapEpic | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   const t = useT()
+  // 长期计划的新建、修改、删除只给管理员
+  const { isAdmin } = useTenantAdmin(slug)
 
   if (projects.isLoading || (projectKey && (roadmap.isLoading || progress.isLoading))) {
     return <RoadmapSkeleton />
@@ -416,15 +419,17 @@ export default function Roadmap() {
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
         <h1 style={pageTitleStyle}>{t.roadmap}</h1>
         <span style={{ flex: 1 }} />
-        <button
-          type="button"
-          onClick={() => setDialogOpen(true)}
-          className="hover-card"
-          style={{ ...btnSecondary, padding: '0 12px 0 9px' }}
-        >
-          <Icon name="plus" size={14} />
-          {t.createEpic}
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setDialogOpen(true)}
+            className="hover-card"
+            style={{ ...btnSecondary, padding: '0 12px 0 9px' }}
+          >
+            <Icon name="plus" size={14} />
+            {t.createEpic}
+          </button>
+        )}
       </div>
 
       {progress.data ? (
@@ -492,7 +497,7 @@ export default function Roadmap() {
                     epic={epic}
                     projectKey={projectKey}
                     onTaskClick={setDrawerTask}
-                    onEdit={() => setEditingEpic(epic)}
+                    onEdit={isAdmin ? () => setEditingEpic(epic) : undefined}
                   />
                 ))}
               </div>

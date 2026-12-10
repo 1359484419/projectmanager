@@ -13,6 +13,7 @@ import TaskCard from '../components/TaskCard'
 import TaskDrawer from '../components/TaskDrawer'
 import NoProjectEmpty from '../components/NoProjectEmpty'
 import CreateSprintDialog from '../components/CreateSprintDialog'
+import { useTenantAdmin } from '../state/useTenantAdmin'
 import { Icon } from '../components/icons'
 import { btnPrimary, pageTitleStyle, statusColor, statusLabel } from '../components/ui'
 import { useT } from '../i18n'
@@ -318,6 +319,7 @@ export default function Dashboard() {
   const dashboard = useDashboard(slug, projectKey)
   const [assigneeFilter] = useAssigneeFilter()
   const t = useT()
+  const { isAdmin } = useTenantAdmin(slug)
   const [drawerTask, setDrawerTask] = useState<TaskBrief | null>(null)
   // 「去创建迭代」直接弹新建迭代对话框（以前跳到无法建迭代的规划页）
   const [createSprintOpen, setCreateSprintOpen] = useState(false)
@@ -377,9 +379,13 @@ export default function Dashboard() {
           }}
         >
           <p style={{ fontSize: 13, marginBottom: 14 }}>{t.noActiveSprint}</p>
-          <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
-            {t.goCreateSprint}
-          </button>
+          {isAdmin ? (
+            <button type="button" className="btn-primary" style={btnPrimary} onClick={() => setCreateSprintOpen(true)}>
+              {t.goCreateSprint}
+            </button>
+          ) : (
+            <p style={{ fontSize: 12.5, color: 'var(--faint)' }}>{t.askAdminForSprint}</p>
+          )}
         </div>
       ) : (
         <>
