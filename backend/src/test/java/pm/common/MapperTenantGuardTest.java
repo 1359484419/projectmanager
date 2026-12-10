@@ -35,7 +35,7 @@ class MapperTenantGuardTest {
     private static final Set<String> TENANT_TABLES = Set.of(
             "projects", "epics", "tasks", "activities", "comments", "subtasks", "sprints",
             "capacity_overrides", "invites", "api_tokens", "memberships", "notifications",
-            "subtask_images", "sprint_results", "sprint_result_tasks");
+            "subtask_images", "sprint_results", "sprint_result_tasks", "audit_logs");
 
     private static final String EXEMPT_MARKER = "tenant-guard-exempt";
 

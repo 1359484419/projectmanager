@@ -15,6 +15,7 @@ import Planning from './pages/Planning'
 import Reports from './pages/Reports'
 import Records from './pages/Records'
 import Roadmap from './pages/Roadmap'
+import AuditLogPage from './pages/AuditLog'
 import TenantAdmin from './pages/TenantAdmin'
 import Settings from './pages/Settings'
 import Help from './pages/Help'
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="roadmap" element={<Roadmap />} />
               <Route path="records" element={<Records />} />
               <Route path="admin" element={<TenantAdmin />} />
+              <Route path="audit" element={<AuditLogPage />} />
               <Route path="settings" element={<Settings />} />
               <Route path="help" element={<Help />} />
               <Route path="help/:section" element={<Help />} />

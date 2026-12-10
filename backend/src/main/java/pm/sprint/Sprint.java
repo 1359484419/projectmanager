@@ -27,6 +27,9 @@ public class Sprint extends TenantEntity {
     /** 由自动排期创建：改项目周期时，未开始且没有任务的这类迭代会被重排。 */
     private boolean autoCreated;
 
+    /** 手动创建人；null = 系统自动创建，或本字段上线前创建。 */
+    private Long createdBy;
+
     protected Sprint() {
     }
 
@@ -77,6 +80,14 @@ public class Sprint extends TenantEntity {
 
     public void setAutoCreated(boolean autoCreated) {
         this.autoCreated = autoCreated;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public void setCreatedBy(Long createdBy) {
+        this.createdBy = createdBy;
     }
 
     public Status getStatus() {

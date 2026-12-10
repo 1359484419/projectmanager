@@ -72,6 +72,12 @@ public interface SprintRepository {
         return deleteReschedulableT(projectId, today, TenantContext.require());
     }
 
+    /** 可让位的自动迭代（见 XML 注释）；startBefore 可为 null。 */
+    default List<Sprint> findRemovableAuto(Long projectId, java.time.LocalDate from, java.time.LocalDate to,
+                                           java.time.LocalDate startBefore) {
+        return selectRemovableAutoT(projectId, from, to, startBefore, TenantContext.require());
+    }
+
     /** 单个 Sprint 删除。 */
     default void delete(Sprint sprint) {
         deleteByIdT(sprint.getId(), TenantContext.require());
@@ -85,6 +91,12 @@ public interface SprintRepository {
 
     int deleteReschedulableT(@Param("projectId") Long projectId, @Param("today") java.time.LocalDate today,
                              @Param("tenantId") long tenantId);
+
+    List<Sprint> selectRemovableAutoT(@Param("projectId") Long projectId,
+                                      @Param("from") java.time.LocalDate from,
+                                      @Param("to") java.time.LocalDate to,
+                                      @Param("startBefore") java.time.LocalDate startBefore,
+                                      @Param("tenantId") long tenantId);
 
     void deleteByIdT(@Param("id") Long id, @Param("tenantId") long tenantId);
 

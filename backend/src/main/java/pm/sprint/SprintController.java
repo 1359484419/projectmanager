@@ -30,10 +30,12 @@ public class SprintController {
     private final BurndownService burndownService;
     private final TaskRepository tasks;
     private final pm.task.TaskBriefs taskBriefs;
+    private final pm.user.UserRepository users;
 
     public SprintController(SprintService sprintService, CapacityService capacityService,
                             BurndownService burndownService, TaskRepository tasks,
-                            pm.task.TaskBriefs taskBriefs) {
+                            pm.task.TaskBriefs taskBriefs, pm.user.UserRepository users) {
+        this.users = users;
         this.sprintService = sprintService;
         this.capacityService = capacityService;
         this.burndownService = burndownService;
@@ -43,6 +45,7 @@ public class SprintController {
 
     public record SprintWithTasks(Long id, Long projectId, String name, Project.SprintLength length,
                                   LocalDate startDate, LocalDate endDate, Sprint.Status status,
+                                  boolean autoCreated, Long createdBy, String createdByName,
                                   List<TaskBrief> tasks) {
     }
 
@@ -93,9 +96,12 @@ public class SprintController {
     @GetMapping("/api/t/{slug}/projects/{key}/sprints")
     List<SprintWithTasks> list(@PathVariable String slug, @PathVariable String key,
                                @RequestParam(defaultValue = "false") boolean withTasks) {
-        return sprintService.listByProject(key).stream()
+        List<Sprint> list = sprintService.listByProject(key);
+        Map<Long, String> names = users.displayNames(list.stream().map(Sprint::getCreatedBy).toList());
+        return list.stream()
                 .map(s -> new SprintWithTasks(s.getId(), s.getProjectId(), s.getName(),
                         s.getLength(), s.getStartDate(), s.getEndDate(), s.getStatus(),
+                        s.isAutoCreated(), s.getCreatedBy(), names.get(s.getCreatedBy()),
                         withTasks
                                 ? taskBriefs.of(tasks.findBySprintIdOrderByRankAsc(s.getId()))
                                 : null))

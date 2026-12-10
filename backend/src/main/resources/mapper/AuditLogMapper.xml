@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- audit_logs 租户表：所有查询显式 tenant_id 条件；只增不改不删 -->
+<mapper namespace="pm.audit.AuditLogRepository">
+
+    <sql id="columns">
+        id, tenant_id, project_id, actor_id, source, target_type, action, target_id, target_name,
+        detail::text AS detail, at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="a.id">
+        INSERT INTO audit_logs (tenant_id, project_id, actor_id, source, target_type, action,
+                                target_id, target_name, detail, at)
+        VALUES (#{a.tenantId}, #{a.projectId}, #{a.actorId}, #{a.source}, #{a.targetType}, #{a.action},
+                #{a.targetId}, #{a.targetName}, CAST(#{a.detail} AS jsonb), #{a.at})
+    </insert>
+
+    <select id="pageT" resultType="pm.audit.AuditLog">
+        SELECT <include refid="columns"/>
+        FROM audit_logs
+        WHERE tenant_id = #{tenantId}
+        <if test="projectId != null">AND project_id = #{projectId}</if>
+        <if test="beforeId != null">AND id &lt; #{beforeId}</if>
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="ofTargetT" resultType="pm.audit.AuditLog">
+        SELECT <include refid="columns"/>
+        FROM audit_logs
+        WHERE tenant_id = #{tenantId}
+          AND target_type = #{targetType}
+          AND target_id = #{targetId}
+        ORDER BY id DESC
+    </select>
+
+</mapper>

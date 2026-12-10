@@ -69,4 +69,8 @@ public class Invite {
         this.usedAt = Instant.now();
         this.usedBy = userId;
     }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
 }

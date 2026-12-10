@@ -18,9 +18,14 @@ public class MemberService {
     private final ApiTokenRepository apiTokens;
     private final TaskRepository tasks;
     private final ActivityRecorder recorder;
+    private final pm.audit.AuditLogger audit;
+    private final pm.user.UserRepository users;
 
     public MemberService(MembershipRepository memberships, ApiTokenRepository apiTokens,
-                         TaskRepository tasks, ActivityRecorder recorder) {
+                         TaskRepository tasks, ActivityRecorder recorder,
+                         pm.audit.AuditLogger audit, pm.user.UserRepository users) {
+        this.audit = audit;
+        this.users = users;
         this.memberships = memberships;
         this.apiTokens = apiTokens;
         this.tasks = tasks;
@@ -52,11 +57,16 @@ public class MemberService {
 
         memberships.delete(target);
         apiTokens.deleteByUserIdAndTenantId(targetUserId, tenantId);
+        int unassigned = 0;
         for (Task task : tasks.findByAssigneeIdAndStatusNot(targetUserId, Task.Status.DONE)) {
             recorder.record(task, actorUserId, "ASSIGNED",
                     String.valueOf(targetUserId), null, RequestSource.current());
             task.setAssigneeId(null);
             tasks.save(task); // MyBatis 无 JPA 脏检查，显式落库
+            unassigned++;
         }
+        audit.log(null, pm.audit.AuditLogger.MEMBER, "REMOVED", targetUserId,
+                users.displayNames(java.util.List.of(targetUserId)).get(targetUserId),
+                java.util.Map.of("role", target.getRole().name(), "unassigned", unassigned));
     }
 }

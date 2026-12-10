@@ -29,10 +29,12 @@ public class TenantAdminController {
     private final MembershipRepository memberships;
     private final UserRepository users;
     private final TenantRepository tenants;
+    private final pm.audit.AuditLogger audit;
 
     public TenantAdminController(InviteService inviteService, MemberService memberService,
                                  MembershipRepository memberships, UserRepository users,
-                                 TenantRepository tenants) {
+                                 TenantRepository tenants, pm.audit.AuditLogger audit) {
+        this.audit = audit;
         this.inviteService = inviteService;
         this.memberService = memberService;
         this.memberships = memberships;
@@ -101,8 +103,14 @@ public class TenantAdminController {
                 throw pm.common.ApiException.badRequest("VALIDATION", "租户名不能为空");
             }
             pm.common.FieldLimits.check(name, pm.common.FieldLimits.TENANT_NAME, "租户名");
+            String oldName = tenant.getName();
             tenant.setName(name);
             tenants.save(tenant); // MyBatis 无脏检查，显式保存
+            pm.audit.Changes changes = new pm.audit.Changes().add("name", oldName, name);
+            if (!changes.isEmpty()) {
+                audit.log(null, pm.audit.AuditLogger.TENANT, "UPDATED", tenant.getId(), name,
+                        changes.toDetail());
+            }
         }
         return new TenantView(tenant.getSlug(), tenant.getName());
     }

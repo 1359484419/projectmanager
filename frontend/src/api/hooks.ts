@@ -1,9 +1,10 @@
 // 数据层：TanStack Query 封装。所有 URL 与 docs/superpowers/plans/2026-07-06-mini-jira.md 对齐。
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, getAccessToken, isConflictError } from './client'
 import { useToast } from '../components/ui'
 import { useT } from '../i18n'
 import type {
+  AuditLog,
   ApiToken,
   Board,
   Burndown,
@@ -69,6 +70,7 @@ export const qk = {
   records: (slug: string, key: string) => [slug, 'projects', key, 'records'] as const,
   dueRecords: (slug: string) => [slug, 'records', 'due'] as const,
   taskImages: (slug: string, taskId: number) => [slug, 'tasks', taskId, 'images'] as const,
+  auditLogs: (slug: string, projectKey: string) => [slug, 'audit-logs', projectKey] as const,
 }
 
 const t = (slug: string) => `/api/t/${slug}`
@@ -644,4 +646,23 @@ export async function fetchImageUrl(slug: string, imageId: number): Promise<stri
   })
   if (!res.ok) throw new Error(`image fetch failed: ${res.status}`)
   return URL.createObjectURL(await res.blob())
+}
+
+// ---------- 操作日志 ----------
+
+export const AUDIT_PAGE_SIZE = 50
+
+/** 操作日志：最新在前，按 id 往前翻页。projectKey 为空 = 全部。 */
+export function useAuditLogs(slug: string, projectKey: string) {
+  return useInfiniteQuery({
+    queryKey: qk.auditLogs(slug, projectKey),
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(AUDIT_PAGE_SIZE) })
+      if (projectKey) params.set('project', projectKey)
+      if (pageParam != null) params.set('before', String(pageParam))
+      return api<AuditLog[]>(`${t(slug)}/audit-logs?${params}`)
+    },
+    getNextPageParam: (last) => (last.length < AUDIT_PAGE_SIZE ? null : last[last.length - 1].id),
+  })
 }

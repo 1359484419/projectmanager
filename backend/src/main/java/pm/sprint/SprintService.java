@@ -2,6 +2,7 @@ package pm.sprint;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pm.audit.AuditLogger;
 import pm.common.ApiException;
 import pm.common.RequestSource;
 import pm.project.Project;
@@ -14,8 +15,11 @@ import pm.task.TaskService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,11 +46,13 @@ public class SprintService {
     private final TaskService taskService;
     private final CapacityOverrideRepository capacityOverrides;
     private final SprintResultRepository results;
+    private final AuditLogger audit;
 
     public SprintService(SprintRepository sprints, ProjectRepository projects,
                          TaskRepository tasks, TaskService taskService,
                          CapacityOverrideRepository capacityOverrides,
-                         SprintResultRepository results) {
+                         SprintResultRepository results, AuditLogger audit) {
+        this.audit = audit;
         this.sprints = sprints;
         this.projects = projects;
         this.tasks = tasks;
@@ -82,6 +88,14 @@ public class SprintService {
                 req == null ? null : req.name(),
                 req == null || req.length() == null ? project.getDefaultSprintLength() : req.length(),
                 req == null || req.startDate() == null ? pm.common.BizTime.today() : req.startDate());
+        audit.log(project.getId(), AuditLogger.SPRINT, "CREATED", sprint.getId(), sprint.getName(),
+                dates(sprint));
+        if (project.isAutoRotate()) {
+            // 自动排期的项目：日期重叠的空自动迭代给手动建的让位，空出来的日子由排期补齐
+            removeAuto(project, sprints.findRemovableAuto(project.getId(), sprint.getStartDate(),
+                    sprint.getEndDate(), null), "OVERLAP_MANUAL", sprint.getName());
+            ensureSchedule(project, pm.common.BizTime.today());
+        }
         return SprintView.from(sprint);
     }
 
@@ -98,6 +112,8 @@ public class SprintService {
                 });
         sprint.setStatus(Sprint.Status.ACTIVE);
         sprints.save(sprint); // MyBatis 无 JPA 脏检查，显式落库
+        audit.log(sprint.getProjectId(), AuditLogger.SPRINT, "STARTED", sprint.getId(), sprint.getName(),
+                dates(sprint));
         return SprintView.from(sprint);
     }
 
@@ -134,17 +150,23 @@ public class SprintService {
         }
         sprints.save(sprint); // 先落 CLOSED 再启动下一个，避免 one_active_sprint 冲突
 
+        List<Sprint> created = new ArrayList<>();
         Sprint next = null;
         if (project.isAutoRotate()) {
             LocalDate from = today.isAfter(plannedEnd) ? plannedEnd.plusDays(1) : today;
-            next = activateNext(project, from, plannedEnd.plusDays(1));
+            next = activateNext(project, from, plannedEnd.plusDays(1), created);
         } else if (option == UnfinishedOption.NEXT) {
             next = upcoming(project, today).stream().findFirst().orElse(null);
         }
         if (option == UnfinishedOption.NEXT) {
             target = next;
         }
-        settle(sprint, target, actor, RequestSource.current());
+        int moved = settle(sprint, target, actor, RequestSource.current());
+        logClosed(sprint, target, moved, false);
+        if (next != null && project.isAutoRotate()) {
+            logStarted(next);
+        }
+        logAutoCreated(project, created);
         if (project.isAutoRotate()) {
             ensureSchedule(project, today);
         }
@@ -162,12 +184,14 @@ public class SprintService {
             return 0;
         }
         int rounds = 0;
-        while (rotate(project, today).isPresent()) {
+        List<Sprint> created = new ArrayList<>();
+        while (rotate(project, today, created).isPresent()) {
             rounds++;
         }
         Sprint active = sprints.findByProjectIdAndStatus(project.getId(), Sprint.Status.ACTIVE)
-                .orElseGet(() -> activateNext(project, today, today));
-        fillHorizon(project, active, today);
+                .orElseGet(() -> logStarted(activateNext(project, today, today, created)));
+        fillHorizon(project, active, today, created);
+        logAutoCreated(project, created);
         return rounds;
     }
 
@@ -178,7 +202,11 @@ public class SprintService {
         if (!project.isAutoRotate()) {
             return;
         }
-        sprints.deleteReschedulable(project.getId(), today);
+        int removed = sprints.deleteReschedulable(project.getId(), today);
+        if (removed > 0) {
+            audit.log(project.getId(), AuditLogger.SPRINT, "AUTO_REMOVED", null, null,
+                    Map.of("count", removed, "reason", "LENGTH_CHANGED"));
+        }
         ensureSchedule(project, today);
     }
 
@@ -188,6 +216,13 @@ public class SprintService {
      */
     @Transactional
     public Optional<Sprint> rotate(Project project, LocalDate today) {
+        List<Sprint> created = new ArrayList<>();
+        Optional<Sprint> next = rotate(project, today, created);
+        logAutoCreated(project, created);
+        return next;
+    }
+
+    private Optional<Sprint> rotate(Project project, LocalDate today, List<Sprint> created) {
         Optional<Sprint> activeOpt =
                 sprints.findByProjectIdAndStatus(project.getId(), Sprint.Status.ACTIVE);
         if (activeOpt.isEmpty() || !activeOpt.get().getEndDate().isBefore(today)) {
@@ -197,8 +232,10 @@ public class SprintService {
         old.setStatus(Sprint.Status.CLOSED);
         sprints.save(old); // 先落 CLOSED 再启动下一个，避免 one_active_sprint 部分唯一索引冲突
         LocalDate from = old.getEndDate().plusDays(1);
-        Sprint next = activateNext(project, from, from);
-        settle(old, next, null, Activity.Source.WEB);
+        Sprint next = activateNext(project, from, from, created);
+        int moved = settle(old, next, null, Activity.Source.WEB);
+        logClosed(old, next, moved, true);
+        logStarted(next);
         return Optional.of(next);
     }
 
@@ -213,11 +250,15 @@ public class SprintService {
             throw ApiException.conflict("SPRINT_ACTIVE_CANNOT_DELETE",
                     "an ACTIVE sprint must be closed before it can be deleted");
         }
-        for (Task task : tasks.findBySprintIdOrderByRankAsc(sprint.getId())) {
+        List<Task> moved = tasks.findBySprintIdOrderByRankAsc(sprint.getId());
+        for (Task task : moved) {
             taskService.changeSprint(task, null, actor, RequestSource.current());
         }
         capacityOverrides.deleteBySprintIdIn(List.of(sprint.getId()));
         sprints.delete(sprint);
+        Map<String, Object> detail = dates(sprint);
+        detail.put("tasksToBacklog", moved.size());
+        audit.log(sprint.getProjectId(), AuditLogger.SPRINT, "DELETED", sprint.getId(), sprint.getName(), detail);
     }
 
     // ---------- 查询 ----------
@@ -268,42 +309,98 @@ public class SprintService {
      * 启动下一个迭代。startFrom = 新迭代应从哪天开始；scheduleFrom = 原排期的衔接日（提前关闭时晚于 startFrom）。
      * 已计划的迭代紧接 scheduleFrom（空档 < 7 天）就用它，必要时把开始日提前；否则新建一个填到它之前。
      */
-    private Sprint activateNext(Project project, LocalDate startFrom, LocalDate scheduleFrom) {
+    private Sprint activateNext(Project project, LocalDate startFrom, LocalDate scheduleFrom,
+                                List<Sprint> created) {
+        // 过了开始日还没启动的空自动迭代不再启动（否则可能只剩一两天），删掉后由后面的迭代提前开始
+        removeAuto(project, sprints.findRemovableAuto(project.getId(), startFrom, startFrom, startFrom),
+                "MISSED_START", null);
         Sprint planned = upcoming(project, startFrom).stream().findFirst().orElse(null);
         Sprint next;
         if (planned != null
                 && ChronoUnit.DAYS.between(scheduleFrom, planned.getStartDate()) < MIN_GAP_DAYS) {
             next = planned;
-            if (next.getStartDate().isAfter(startFrom)) {
-                next.setStartDate(startFrom);
-            }
+            // 开始日对齐到实际开始那天：晚了就提前，早了（手动建的迭代开始日已过）就顺延
+            next.setStartDate(startFrom);
         } else {
-            next = autoSprint(project, startFrom, planned);
+            next = autoSprint(project, startFrom, planned, created);
         }
         next.setStatus(Sprint.Status.ACTIVE);
-        return sprints.save(next);
+        Sprint started = sprints.save(next);
+        // 与新开始的迭代日期重叠的空自动迭代让位（它已是 ACTIVE，查询本身不会命中它）
+        removeAuto(project, sprints.findRemovableAuto(project.getId(), started.getStartDate(),
+                started.getEndDate(), null), "OVERLAP_ACTIVE", started.getName());
+        return started;
+    }
+
+    /** 删除让位的自动迭代（调用方已保证它们未开始、没有任务和容量设置），并留一条记录。 */
+    private void removeAuto(Project project, List<Sprint> removable, String reason, String because) {
+        if (removable.isEmpty()) {
+            return;
+        }
+        removable.forEach(sprints::delete);
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("names", removable.stream().map(Sprint::getName).toList());
+        detail.put("reason", reason);
+        if (because != null) {
+            detail.put("because", because);
+        }
+        audit.log(project.getId(), AuditLogger.SPRINT, "AUTO_REMOVED", null, null, detail);
+    }
+
+    private Sprint logStarted(Sprint sprint) {
+        audit.log(sprint.getProjectId(), AuditLogger.SPRINT, "STARTED", sprint.getId(), sprint.getName(),
+                dates(sprint));
+        return sprint;
+    }
+
+    private void logClosed(Sprint closed, Sprint target, int moved, boolean automatic) {
+        Map<String, Object> detail = dates(closed);
+        detail.put("unfinished", moved);
+        detail.put("movedTo", target == null ? null : target.getName());
+        detail.put("automatic", automatic);
+        audit.log(closed.getProjectId(), AuditLogger.SPRINT, "CLOSED", closed.getId(), closed.getName(), detail);
+    }
+
+    /** 自动排期新建的迭代合成一条记录（新建项目时一次会建十几个）。 */
+    private void logAutoCreated(Project project, List<Sprint> created) {
+        if (created.isEmpty()) {
+            return;
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("names", created.stream().map(Sprint::getName).toList());
+        detail.put("startDate", created.get(0).getStartDate().toString());
+        detail.put("endDate", created.get(created.size() - 1).getEndDate().toString());
+        audit.log(project.getId(), AuditLogger.SPRINT, "AUTO_CREATED", null, null, detail);
+        created.clear();
+    }
+
+    private static Map<String, Object> dates(Sprint sprint) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("startDate", sprint.getStartDate().toString());
+        detail.put("endDate", sprint.getEndDate().toString());
+        return detail;
     }
 
     /** 从 ACTIVE 之后开始补齐空档，直到覆盖今天起 6 个月。 */
-    private void fillHorizon(Project project, Sprint active, LocalDate today) {
+    private void fillHorizon(Project project, Sprint active, LocalDate today, List<Sprint> created) {
         LocalDate horizon = today.plusMonths(HORIZON_MONTHS);
         LocalDate cursor = active.getEndDate().plusDays(1);
         for (Sprint planned : upcoming(project, cursor)) {
             while (!cursor.isAfter(horizon)
                     && ChronoUnit.DAYS.between(cursor, planned.getStartDate()) >= MIN_GAP_DAYS) {
-                cursor = autoSprint(project, cursor, planned).getEndDate().plusDays(1);
+                cursor = autoSprint(project, cursor, planned, created).getEndDate().plusDays(1);
             }
             if (!planned.getEndDate().isBefore(cursor)) {
                 cursor = planned.getEndDate().plusDays(1);
             }
         }
         while (!cursor.isAfter(horizon)) {
-            cursor = autoSprint(project, cursor, null).getEndDate().plusDays(1);
+            cursor = autoSprint(project, cursor, null, created).getEndDate().plusDays(1);
         }
     }
 
     /** 自动创建一个迭代：按项目默认周期，且不越过 before 的开始日。 */
-    private Sprint autoSprint(Project project, LocalDate start, Sprint before) {
+    private Sprint autoSprint(Project project, LocalDate start, Sprint before, List<Sprint> created) {
         Project.SprintLength length = project.getDefaultSprintLength();
         LocalDate end = endDateOf(start, length);
         if (before != null && before.getStartDate().isAfter(start) && !end.isBefore(before.getStartDate())) {
@@ -311,20 +408,25 @@ public class SprintService {
         }
         Sprint sprint = new Sprint(project.getId(), nextName(project), length, start, end);
         sprint.setAutoCreated(true);
-        return sprints.save(sprint);
+        sprints.save(sprint);
+        created.add(sprint);
+        return sprint;
     }
 
     /** 关闭收尾：先存快照（此刻的状态），再把未完成任务移到 target（null = 待办）。 */
-    private void settle(Sprint closed, Sprint target, Long actor, Activity.Source source) {
+    private int settle(Sprint closed, Sprint target, Long actor, Activity.Source source) {
         List<Task> all = tasks.findBySprintIdOrderByRankAsc(closed.getId());
         results.save(closed.getId(), Instant.now(), all.stream()
                 .map(t -> new SprintResult.TaskRow(t, t.getStatus() == Task.Status.DONE ? null : target))
                 .toList());
+        int moved = 0;
         for (Task task : all) {
             if (task.getStatus() != Task.Status.DONE) {
                 taskService.changeSprint(task, target == null ? null : target.getId(), actor, source);
+                moved++;
             }
         }
+        return moved;
     }
 
     /** 「迭代 N」：N 取数量与已有最大序号的较大者 + 1，删除或重排后也不会重名。 */
@@ -345,6 +447,7 @@ public class SprintService {
                 ? nextName(project)
                 : name;
         Sprint sprint = new Sprint(project.getId(), finalName, length, start, endDateOf(start, length));
+        sprint.setCreatedBy(AuditLogger.currentActor());
         return sprints.save(sprint);
     }
 

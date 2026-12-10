@@ -202,6 +202,29 @@ export interface Sprint {
 
 export interface SprintWithTasks extends Sprint {
   tasks: TaskBrief[]
+  /** 自动排期创建的迭代 */
+  autoCreated?: boolean
+  /** 手动创建人；null = 系统自动创建，或该字段上线前创建 */
+  createdBy?: number | null
+  createdByName?: string | null
+}
+
+export type AuditTargetType = 'SPRINT' | 'EPIC' | 'PROJECT' | 'MEMBER' | 'TENANT'
+
+/** 操作日志一条（迭代 / 长期计划 / 项目 / 成员 / 团队的管理操作）。actorId 为 null = 系统。 */
+export interface AuditLog {
+  id: number
+  at: string
+  actorId: number | null
+  actorName: string | null
+  /** WEB / MCP / AGENT / SYSTEM */
+  source: string
+  projectId: number | null
+  targetType: AuditTargetType
+  action: string
+  targetId: number | null
+  targetName: string | null
+  detail: Record<string, unknown> | null
 }
 
 export interface CreateSprintInput {

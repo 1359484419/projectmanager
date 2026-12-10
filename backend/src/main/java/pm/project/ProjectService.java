@@ -24,6 +24,7 @@ public class ProjectService {
     private final pm.epic.EpicRepository epics;
     private final pm.notification.NotificationService notifications;
     private final pm.sprint.SprintService sprintService;
+    private final pm.audit.AuditLogger audit;
 
     public record ProjectView(Long id, String key, String name,
                               Project.SprintLength defaultSprintLength, boolean autoRotate) {
@@ -41,7 +42,9 @@ public class ProjectService {
                           pm.sprint.CapacityOverrideRepository capacityOverrides,
                           pm.epic.EpicRepository epics,
                           pm.notification.NotificationService notifications,
-                          pm.sprint.SprintService sprintService) {
+                          pm.sprint.SprintService sprintService,
+                          pm.audit.AuditLogger audit) {
+        this.audit = audit;
         this.projects = projects;
         this.tasks = tasks;
         this.activityRepo = activityRepo;
@@ -78,6 +81,8 @@ public class ProjectService {
             project.setAutoRotate(autoRotate);
         }
         projects.save(project);
+        audit.log(project.getId(), pm.audit.AuditLogger.PROJECT, "CREATED", project.getId(),
+                project.getName(), java.util.Map.of("key", key, "autoRotate", project.isAutoRotate()));
         sprintService.ensureSchedule(project, pm.common.BizTime.today());
         return ProjectView.from(project);
     }
@@ -100,6 +105,10 @@ public class ProjectService {
             throw ApiException.forbiddenAdminOnly();
         }
         Project project = projects.findByKey(key).orElseThrow(ApiException::notFound);
+        pm.audit.Changes changes = new pm.audit.Changes();
+        String oldName = project.getName();
+        Project.SprintLength oldLength = project.getDefaultSprintLength();
+        boolean oldAutoRotate = project.isAutoRotate();
         if (name != null) {
             pm.common.FieldLimits.check(name, pm.common.FieldLimits.PROJECT_NAME, "项目名称");
             project.setName(name);
@@ -114,6 +123,13 @@ public class ProjectService {
         }
         // MyBatis 无 JPA 脏检查：修改后显式落库
         projects.save(project);
+        changes.add("name", oldName, project.getName())
+                .add("defaultSprintLength", oldLength, project.getDefaultSprintLength())
+                .add("autoRotate", oldAutoRotate, project.isAutoRotate());
+        if (!changes.isEmpty()) {
+            audit.log(project.getId(), pm.audit.AuditLogger.PROJECT, "UPDATED", project.getId(),
+                    project.getName(), changes.toDetail());
+        }
         if (lengthChanged) {
             sprintService.reschedule(project, pm.common.BizTime.today());
         } else if (Boolean.TRUE.equals(autoRotate)) {
@@ -150,5 +166,7 @@ public class ProjectService {
         sprints.deleteByProjectId(project.getId());
         epics.deleteByProjectId(project.getId());
         projects.deleteById(project.getId());
+        audit.log(project.getId(), pm.audit.AuditLogger.PROJECT, "DELETED", project.getId(),
+                project.getName(), java.util.Map.of("key", project.getKey(), "tasks", taskIds.size()));
     }
 }

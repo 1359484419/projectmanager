@@ -760,6 +760,7 @@ export default function Layout() {
   ]
   const navAdmin: NavItem[] = [
     { path: 'admin', label: t.navAdmin, icon: 'admin' },
+    { path: 'audit', label: t.audit.nav, icon: 'history' },
     { path: 'settings', label: t.navSettings, icon: 'settings' },
   ]
 

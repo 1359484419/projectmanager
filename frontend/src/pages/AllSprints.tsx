@@ -136,6 +136,11 @@ function SprintCard({
             {t.nTasks(sprint.tasks.length)} · {fmtPoints(points)} {t.ptsUnit}
           </span>
         )}
+        {(sprint.createdByName || sprint.autoCreated) && (
+          <span data-testid="sprint-creator" className="hide-mobile" style={{ fontSize: 12, color: 'var(--faint)', whiteSpace: 'nowrap' }}>
+            {sprint.createdByName ? t.audit.sprintCreatedBy(sprint.createdByName) : t.audit.sprintAutoCreated}
+          </span>
+        )}
         <span style={{ flex: 1 }} />
         {canManage && sprint.status === 'PLANNED' && (
           <button

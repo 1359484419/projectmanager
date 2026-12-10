@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import pm.audit.AuditLogger;
+import pm.audit.Changes;
 import pm.common.ApiException;
 import pm.common.RequireRole;
 import pm.project.Project;
@@ -17,6 +19,7 @@ import pm.project.ProjectRepository;
 import pm.task.TaskRepository;
 
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 @RestController
@@ -27,8 +30,11 @@ public class EpicController {
     private final EpicRepository epics;
     private final ProjectRepository projects;
     private final TaskRepository tasks;
+    private final AuditLogger audit;
 
-    public EpicController(EpicRepository epics, ProjectRepository projects, TaskRepository tasks) {
+    public EpicController(EpicRepository epics, ProjectRepository projects, TaskRepository tasks,
+                          AuditLogger audit) {
+        this.audit = audit;
         this.epics = epics;
         this.projects = projects;
         this.tasks = tasks;
@@ -62,7 +68,9 @@ public class EpicController {
         validateQuarter(req.quarter());
         Project project = projects.findByKey(key).orElseThrow(ApiException::notFound);
         Epic epic = new Epic(project.getId(), req.name(), req.description(), req.quarter(), req.color());
-        return EpicView.from(epics.save(epic));
+        epics.save(epic);
+        audit.log(project.getId(), AuditLogger.EPIC, "CREATED", epic.getId(), epic.getName(), null);
+        return EpicView.from(epic);
     }
 
     @GetMapping("/api/t/{slug}/projects/{key}/epics")
@@ -78,6 +86,11 @@ public class EpicController {
                            @PathVariable Long id, @RequestBody UpdateEpicRequest req) {
         Project project = projects.findByKey(key).orElseThrow(ApiException::notFound);
         Epic epic = epics.findByIdAndProjectId(id, project.getId()).orElseThrow(ApiException::notFound);
+        String oldName = epic.getName();
+        String oldDescription = epic.getDescription();
+        String oldQuarter = epic.getQuarter();
+        String oldColor = epic.getColor();
+        Epic.Status oldStatus = epic.getStatus();
         if (req.name() != null) {
             if (req.name().isBlank()) {
                 throw ApiException.badRequest("VALIDATION", "name must not be blank");
@@ -100,7 +113,18 @@ public class EpicController {
         if (req.status() != null) {
             epic.setStatus(req.status());
         }
-        return EpicView.from(epics.save(epic));
+        epics.save(epic);
+        Changes changes = new Changes()
+                .add("name", oldName, epic.getName())
+                .addTouched("description", oldDescription, epic.getDescription())
+                .add("quarter", oldQuarter, epic.getQuarter())
+                .add("color", oldColor, epic.getColor())
+                .add("status", oldStatus, epic.getStatus());
+        if (!changes.isEmpty()) {
+            audit.log(project.getId(), AuditLogger.EPIC, "UPDATED", epic.getId(), epic.getName(),
+                    changes.toDetail());
+        }
+        return EpicView.from(epic);
     }
 
     /** 删除 Epic（仅 ADMIN）：其下任务不删除，仅解除关联（epic_id 置空）。 */
@@ -113,6 +137,7 @@ public class EpicController {
         Epic epic = epics.findByIdAndProjectId(id, project.getId()).orElseThrow(ApiException::notFound);
         tasks.clearEpic(epic.getId());
         epics.delete(epic);
+        audit.log(project.getId(), AuditLogger.EPIC, "DELETED", epic.getId(), epic.getName(), null);
     }
 
     static void validateQuarter(String quarter) {

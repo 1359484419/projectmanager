@@ -231,6 +231,17 @@ test('注册到报表全链路冒烟', async ({ page }) => {
   await expect(target.locator('option:checked')).toHaveText('待办')
   await taskDialog.getByRole('button', { name: '取消' }).click()
 
+  // ---------- 12.5 操作日志：迭代的开始、关闭都写明操作人；迭代卡片写明来源 ----------
+  await nav(page, '所有迭代')
+  await expect(page.getByTestId('sprint-creator').first()).toHaveText('自动排期')
+  await nav(page, '操作日志')
+  const auditRows = page.getByTestId('audit-row')
+  await expect(auditRows.filter({ hasText: '关闭了迭代「迭代 1」，2 个未完成任务移到「迭代 2」' })
+    .getByText('冒烟用户', { exact: true })).toBeVisible()
+  await expect(auditRows.filter({ hasText: '开始了迭代「迭代 2」' })).toHaveCount(1)
+  await expect(auditRows.filter({ hasText: '新建了项目' })).toHaveCount(1)
+  await page.screenshot({ path: 'test-results/audit-log.png' })
+
   // ---------- 13. 帮助：左侧展开章节列表，正文和截图都能加载 ----------
   await page.getByRole('button', { name: '帮助', exact: true }).click()
   await page.locator('#side-help-list').getByRole('link', { name: '新建任务', exact: true }).click()

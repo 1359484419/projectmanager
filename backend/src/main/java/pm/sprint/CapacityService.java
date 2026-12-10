@@ -33,10 +33,12 @@ public class CapacityService {
     private final MembershipRepository memberships;
     private final UserRepository users;
     private final TaskRepository tasks;
+    private final pm.audit.AuditLogger audit;
 
     public CapacityService(SprintService sprintService, CapacityOverrideRepository overrides,
                            MembershipRepository memberships, UserRepository users,
-                           TaskRepository tasks) {
+                           TaskRepository tasks, pm.audit.AuditLogger audit) {
+        this.audit = audit;
         this.sprintService = sprintService;
         this.overrides = overrides;
         this.memberships = memberships;
@@ -79,7 +81,7 @@ public class CapacityService {
     /** 仅 ADMIN 或本人可改；MEMBER 改他人 → 403；目标须为本租户成员。 */
     @Transactional
     public CapacityRow upsertOverride(Long sprintId, Long userId, int capacity) {
-        sprintService.requireById(sprintId); // 归属校验（跨租户 404）
+        Sprint sprint = sprintService.requireById(sprintId); // 归属校验（跨租户 404）
         if (TenantContext.requireRole() != Membership.Role.ADMIN
                 && (userId == null || userId != CurrentUser.id())) {
             throw ApiException.forbiddenAdminOnly();
@@ -87,13 +89,27 @@ public class CapacityService {
         if (memberships.findByUserIdAndTenantId(userId, TenantContext.require()).isEmpty()) {
             throw ApiException.badRequest("INVALID_MEMBER", "该用户不是本租户成员");
         }
+        CapacityRow before = row(sprintId, userId, capacity);
         CapacityOverride override = overrides.findBySprintIdAndUserId(sprintId, userId)
                 .orElseGet(() -> new CapacityOverride(sprintId, userId, capacity));
         override.setCapacity(capacity);
         overrides.save(override);
+        CapacityRow after = row(sprintId, userId, capacity);
+        if (before.capacity() != capacity) {
+            Map<String, Object> detail = new java.util.LinkedHashMap<>();
+            detail.put("member", after.displayName());
+            detail.put("from", before.capacity());
+            detail.put("to", capacity);
+            audit.log(sprint.getProjectId(), pm.audit.AuditLogger.SPRINT, "CAPACITY_SET", sprint.getId(),
+                    sprint.getName(), detail);
+        }
+        return after;
+    }
+
+    private CapacityRow row(Long sprintId, Long userId, int fallback) {
         return capacity(sprintId).stream()
                 .filter(r -> r.userId().equals(userId))
                 .findFirst()
-                .orElse(new CapacityRow(userId, null, capacity, BigDecimal.ZERO));
+                .orElse(new CapacityRow(userId, null, fallback, BigDecimal.ZERO));
     }
 }

@@ -23,6 +23,7 @@ public class InviteService {
     private final UserRepository users;
     private final MembershipRepository memberships;
     private final AuthService authService;
+    private final pm.audit.AuditLogger audit;
     private final String baseUrl;
     private final SecureRandom random = new SecureRandom();
 
@@ -31,7 +32,9 @@ public class InviteService {
 
     public InviteService(InviteRepository invites, UserRepository users,
                          MembershipRepository memberships, AuthService authService,
+                         pm.audit.AuditLogger audit,
                          @Value("${pm.base-url:http://localhost:5173}") String baseUrl) {
+        this.audit = audit;
         this.invites = invites;
         this.users = users;
         this.memberships = memberships;
@@ -50,6 +53,8 @@ public class InviteService {
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Instant expiresAt = Instant.now().plus(INVITE_TTL);
         invites.save(new Invite(TenantContext.require(), token, role, expiresAt, createdBy));
+        audit.log(null, pm.audit.AuditLogger.MEMBER, "INVITED", null, null,
+                java.util.Map.of("role", role.name(), "expiresAt", expiresAt.toString()));
         return new InviteView(token, baseUrl + "/accept-invite?token=" + token, expiresAt);
     }
 
@@ -79,9 +84,21 @@ public class InviteService {
                 .orElseGet(() -> users.save(new User(email, authService.hashPassword(password), displayName)));
         if (memberships.findByUserIdAndTenantId(user.getId(), invite.getTenantId()).isEmpty()) {
             memberships.save(new Membership(user.getId(), invite.getTenantId(), invite.getRole()));
+            // 接受邀请没有租户上下文：显式给租户；操作人是加入者本人，邀请人记在 detail
+            audit.logAs(invite.getTenantId(), user.getId(), null, pm.audit.AuditLogger.MEMBER, "JOINED",
+                    user.getId(), user.getDisplayName(),
+                    inviteDetail(invite));
         }
         invite.markUsed(user.getId());
         invites.save(invite); // MyBatis 无脏检查，显式保存
         return authService.issueTokens(user.getId());
+    }
+
+    private java.util.Map<String, Object> inviteDetail(Invite invite) {
+        java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("role", invite.getRole().name());
+        detail.put("invitedBy", invite.getCreatedBy() == null ? null
+                : users.displayNames(java.util.List.of(invite.getCreatedBy())).get(invite.getCreatedBy()));
+        return detail;
     }
 }
